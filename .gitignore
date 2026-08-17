@@ -47,3 +47,14 @@ PARSER_DIAGNOSTICO.md
 *.tmp
 *.temp
 scratch/
+DIAGNOSTICO_TEMPORARIO.md
+
+# ─── Scripts locais de teste/utilitários ────────────────────────
+test-parser.mjs
+extract-header.mjs
+extract-pdf-layout.mjs
+inspect-users.mjs
+
+# ─── Configuração interna MCP ───────────────────────────────────
+MCP_CONFIG.md
+MCP_SUPABASE_FOLHADEPAG.md
