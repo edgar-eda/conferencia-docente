@@ -18,28 +18,28 @@ export default function CriarSenha() {
   const [saving, setSaving] = useState(false);
   const [erroMsg, setErroMsg] = useState('');
 
-  // Supabase injeta o token de recuperação no hash da URL.
-  // O evento PASSWORD_RECOVERY indica que há uma sessão válida para redefinição.
   useEffect(() => {
+    const hash = window.location.hash;
+    const hasHashToken = hash.includes('access_token=') || hash.includes('type=recovery');
+
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'PASSWORD_RECOVERY' || (event === 'SIGNED_IN' && session)) {
         setStage('form');
-      } else if (event === 'SIGNED_OUT') {
-        setStage('expired');
       }
     });
 
-    // Verificar sessão já existente (reload da página)
     supabase.auth.getSession().then(({ data }) => {
       if (data.session) {
         setStage('form');
+      } else if (!hasHashToken) {
+        setStage('expired');
       } else {
-        // Aguarda o evento — o Supabase processa o hash automaticamente
         const timer = setTimeout(() => {
           supabase.auth.getSession().then(({ data: d2 }) => {
-            if (!d2.session) setStage('expired');
+            if (d2.session) setStage('form');
+            else setStage('expired');
           });
-        }, 3000);
+        }, 4000);
         return () => clearTimeout(timer);
       }
     });
@@ -62,40 +62,31 @@ export default function CriarSenha() {
 
     setSaving(true);
     try {
-      // 1. Atualizar senha no Auth
-      const { error: pwdErr } = await supabase.auth.updateUser({ password: pwd });
-      if (pwdErr) throw pwdErr;
+      const { data: userData, error: updateErr } = await supabase.auth.updateUser({ password: pwd });
+      if (updateErr) throw updateErr;
 
-      // 2. Obter sessão atual para pegar o user id
-      const { data: sessionData } = await supabase.auth.getSession();
-      const userId = sessionData?.session?.user?.id;
-
+      const userId = userData.user?.id;
       if (userId) {
-        // 3. Marcar primeiro acesso como concluído via RPC
         await supabase.rpc('concluir_primeiro_acesso', { p_user_id: userId });
-      }
 
-      // 4. Carregar perfil para saber para onde redirecionar
-      let role: Role | null = null;
-      if (userId) {
-        const { data: perfil } = await supabase
+        const { data: perfilData } = await supabase
           .from('perfis')
-          .select('perfil, ativo')
+          .select('perfil')
           .eq('id', userId)
           .single();
-        if (perfil?.ativo) {
-          role = perfil.perfil as Role;
-        }
+
+        setStage('success');
+
+        setTimeout(() => {
+          const target = getDefaultRoute(perfilData?.perfil as Role);
+          navigate(target, { replace: true });
+        }, 2000);
+      } else {
+        setStage('success');
+        setTimeout(() => navigate('/'), 2000);
       }
-
-      setStage('success');
-
-      // 5. Redirecionar após 2s
-      setTimeout(() => {
-        navigate(getDefaultRoute(role));
-      }, 2000);
     } catch (err: any) {
-      setErroMsg(err.message || 'Erro ao salvar a senha. Tente novamente.');
+      setErroMsg(err.message || 'Erro ao definir a senha. Tente novamente.');
     } finally {
       setSaving(false);
     }
@@ -114,7 +105,7 @@ export default function CriarSenha() {
         {stage === 'loading' && (
           <div style={{ textAlign: 'center', padding: '32px 0', color: 'var(--text-muted)' }}>
             <Loader2 size={32} className="spin" style={{ marginBottom: 12 }} />
-            <p style={{ margin: 0, fontSize: 14 }}>Validando link de acesso...</p>
+            <p style={{ margin: 0, fontSize: 14 }}>Validando link de primeiro acesso...</p>
           </div>
         )}
 
@@ -123,12 +114,9 @@ export default function CriarSenha() {
             <AlertCircle size={36} style={{ color: '#DC2626', marginBottom: 12 }} />
             <h2 className="login-title" style={{ fontSize: 20 }}>Link expirado</h2>
             <p style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 20 }}>
-              Este link não é mais válido. Solicite um novo link de acesso na tela de login.
+              Este link de primeiro acesso expirou ou já foi utilizado. Solicite um novo link na tela de login em <b>"Primeiro acesso"</b>.
             </p>
-            <button
-              className="login-submit"
-              onClick={() => navigate('/')}
-            >
+            <button className="login-submit" onClick={() => navigate('/')}>
               Voltar ao login
             </button>
           </div>
@@ -137,9 +125,9 @@ export default function CriarSenha() {
         {stage === 'success' && (
           <div style={{ textAlign: 'center', padding: '8px 0' }}>
             <CheckCircle2 size={36} style={{ color: '#16A34A', marginBottom: 12 }} />
-            <h2 className="login-title" style={{ fontSize: 20 }}>Senha criada!</h2>
+            <h2 className="login-title" style={{ fontSize: 20 }}>Senha criada com sucesso!</h2>
             <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-              Sua senha foi definida com sucesso. Redirecionando...
+              Seu acesso foi ativado. Você será redirecionado para o sistema em instantes.
             </p>
           </div>
         )}
@@ -148,10 +136,10 @@ export default function CriarSenha() {
           <form onSubmit={handleSave} noValidate>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
               <KeyRound size={20} style={{ color: 'var(--primary)' }} />
-              <h2 className="login-title" style={{ margin: 0, fontSize: 20 }}>Criar senha</h2>
+              <h2 className="login-title" style={{ margin: 0, fontSize: 20 }}>Criar sua senha</h2>
             </div>
             <p style={{ color: 'var(--text-muted)', fontSize: 13, margin: '0 0 20px' }}>
-              Defina sua senha de acesso ao sistema. Mínimo de 8 caracteres.
+              Defina sua nova senha para ativar seu primeiro acesso. Mínimo de 8 caracteres.
             </p>
 
             {erroMsg && (
@@ -162,10 +150,10 @@ export default function CriarSenha() {
             )}
 
             <div className="login-field">
-              <label htmlFor="cs-pwd">Nova senha</label>
+              <label htmlFor="cp-pwd">Nova senha</label>
               <div className="login-pwd-wrap">
                 <input
-                  id="cs-pwd"
+                  id="cp-pwd"
                   type={showPwd ? 'text' : 'password'}
                   placeholder="Mínimo 8 caracteres"
                   value={pwd}
@@ -188,12 +176,12 @@ export default function CriarSenha() {
             </div>
 
             <div className="login-field" style={{ marginTop: 12 }}>
-              <label htmlFor="cs-confirm">Confirmar senha</label>
+              <label htmlFor="cp-confirm">Confirmar nova senha</label>
               <div className="login-pwd-wrap">
                 <input
-                  id="cs-confirm"
+                  id="cp-confirm"
                   type={showConfirm ? 'text' : 'password'}
-                  placeholder="Repita a senha"
+                  placeholder="Repita a nova senha"
                   value={confirm}
                   onChange={e => { setConfirm(e.target.value); setErroMsg(''); }}
                   disabled={saving}
@@ -220,7 +208,7 @@ export default function CriarSenha() {
             >
               {saving
                 ? <><Loader2 size={18} className="spin" /> Salvando...</>
-                : <><KeyRound size={18} /> Salvar senha</>
+                : <><KeyRound size={18} /> Definir senha e acessar</>
               }
             </button>
           </form>

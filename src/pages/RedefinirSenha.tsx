@@ -17,23 +17,27 @@ export default function RedefinirSenha() {
   const [erroMsg, setErroMsg] = useState('');
 
   useEffect(() => {
+    const hash = window.location.hash;
+    const hasHashToken = hash.includes('access_token=') || hash.includes('type=recovery');
+
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'PASSWORD_RECOVERY' || (event === 'SIGNED_IN' && session)) {
         setStage('form');
-      } else if (event === 'SIGNED_OUT') {
-        setStage('expired');
       }
     });
 
     supabase.auth.getSession().then(({ data }) => {
       if (data.session) {
         setStage('form');
+      } else if (!hasHashToken) {
+        setStage('expired');
       } else {
         const timer = setTimeout(() => {
           supabase.auth.getSession().then(({ data: d2 }) => {
-            if (!d2.session) setStage('expired');
+            if (d2.session) setStage('form');
+            else setStage('expired');
           });
-        }, 3000);
+        }, 4000);
         return () => clearTimeout(timer);
       }
     });
@@ -59,14 +63,12 @@ export default function RedefinirSenha() {
       const { error } = await supabase.auth.updateUser({ password: pwd });
       if (error) throw error;
 
-      // Atualizar último acesso
       const { data: sessionData } = await supabase.auth.getSession();
       const userId = sessionData?.session?.user?.id;
       if (userId) {
         await supabase.rpc('registrar_ultimo_acesso', { p_user_id: userId });
       }
 
-      // Encerrar sessão para que o usuário faça login normalmente
       await supabase.auth.signOut();
 
       setStage('success');
@@ -91,16 +93,16 @@ export default function RedefinirSenha() {
         {stage === 'loading' && (
           <div style={{ textAlign: 'center', padding: '32px 0', color: 'var(--text-muted)' }}>
             <Loader2 size={32} className="spin" style={{ marginBottom: 12 }} />
-            <p style={{ margin: 0, fontSize: 14 }}>Validando link...</p>
+            <p style={{ margin: 0, fontSize: 14 }}>Validando link de recuperação...</p>
           </div>
         )}
 
         {stage === 'expired' && (
           <div style={{ textAlign: 'center', padding: '8px 0' }}>
             <AlertCircle size={36} style={{ color: '#DC2626', marginBottom: 12 }} />
-            <h2 className="login-title" style={{ fontSize: 20 }}>Link expirado</h2>
+            <h2 className="login-title" style={{ fontSize: 20 }}>Link de recuperação expirado</h2>
             <p style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 20 }}>
-              Este link não é mais válido ou já foi utilizado. Solicite um novo na tela de login.
+              Este link de recuperação expirou ou já foi utilizado. Solicite um novo link na tela de login clicando em <b>"Esqueci minha senha"</b>.
             </p>
             <button className="login-submit" onClick={() => navigate('/')}>
               Voltar ao login
@@ -113,7 +115,7 @@ export default function RedefinirSenha() {
             <CheckCircle2 size={36} style={{ color: '#16A34A', marginBottom: 12 }} />
             <h2 className="login-title" style={{ fontSize: 20 }}>Senha redefinida!</h2>
             <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
-              Sua senha foi atualizada. Você será redirecionado ao login em instantes.
+              Sua senha foi atualizada com sucesso. Você será redirecionado para o login em instantes.
             </p>
           </div>
         )}
