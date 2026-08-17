@@ -73,9 +73,6 @@ export default function Usuarios() {
   const [editPerfil, setEditPerfil] = useState<Role>('admin');
   const [editAtivo, setEditAtivo] = useState(true);
 
-  // Delete form confirm string
-  const [deleteConfirmText, setDeleteConfirmText] = useState('');
-
   const { data: usuarios = [], isLoading } = useQuery({
     queryKey: ['usuarios'],
     queryFn: async () => {
@@ -209,27 +206,25 @@ export default function Usuarios() {
     }
   }
 
-  // ── 3. Excluir Usuário (Auth + Perfis via Edge Function) ──────────────────
+  // ── 3. Excluir Usuário por Completo (Auth + Perfis) ──────────────────────
   function openDeleteModal(u: UserProfileRow) {
     if (isProtected(u)) {
       setMsg({ type: 'error', text: 'O Super Administrador principal não pode ser excluído.' });
       return;
     }
     setModalDeleteUser(u);
-    setDeleteConfirmText('');
   }
 
   async function handleConfirmDeleteUser() {
     if (!modalDeleteUser) return;
-    if (deleteConfirmText.trim() !== 'EXCLUIR') {
-      setMsg({ type: 'error', text: 'Digite EXCLUIR para confirmar a remoção.' });
-      return;
-    }
 
     setSavingLoading(true);
     try {
       const { data, error } = await supabase.functions.invoke('excluir-usuario', {
-        body: { email: modalDeleteUser.email },
+        body: {
+          userId: modalDeleteUser.id,
+          email: modalDeleteUser.email,
+        },
       });
 
       if (error) {
@@ -245,7 +240,7 @@ export default function Usuarios() {
         throw new Error(data.error);
       }
 
-      setMsg({ type: 'info', text: `Usuário "${modalDeleteUser.email}" foi excluído com sucesso do sistema e do banco.` });
+      setMsg({ type: 'info', text: `Usuário "${modalDeleteUser.email}" foi excluído por completo. Se for cadastrado novamente, será considerado um novo usuário.` });
       setModalDeleteUser(null);
       queryClient.invalidateQueries({ queryKey: ['usuarios'] });
     } catch (err: any) {
@@ -383,7 +378,7 @@ export default function Usuarios() {
                     </td>
                     <td style={{ textAlign: 'center' }}>
                       <div style={{ display: 'flex', gap: 4, justifyContent: 'center', flexWrap: 'wrap' }}>
-                        {/* Editar Usuário (Nome, Perfil, Status) */}
+                        {/* Editar Usuário */}
                         <Button
                           onClick={() => openEditModal(u)}
                           className="btn-secondary"
@@ -393,7 +388,7 @@ export default function Usuarios() {
                           <Edit2 size={13} />
                         </Button>
 
-                        {/* Enviar link (primeiro acesso ou recuperação) */}
+                        {/* Enviar link */}
                         <Button
                           onClick={() => setModalSendLink(u)}
                           disabled={!u.ativo}
@@ -404,13 +399,13 @@ export default function Usuarios() {
                           <Send size={13} />
                         </Button>
 
-                        {/* Excluir Usuário */}
+                        {/* Excluir Usuário por Completo */}
                         <Button
                           onClick={() => openDeleteModal(u)}
                           disabled={protected_}
                           className="btn-secondary"
                           style={{ fontSize: 11, padding: '4px 8px', color: protected_ ? '#A0AEC0' : '#C53030' }}
-                          title={protected_ ? 'Usuário protegido' : 'Excluir usuário'}
+                          title={protected_ ? 'Usuário protegido' : 'Excluir usuário por completo'}
                         >
                           <Trash2 size={13} />
                         </Button>
@@ -566,10 +561,10 @@ export default function Usuarios() {
         </div>
       )}
 
-      {/* ─── MODAL 3: EXCLUIR USUÁRIO (EXIGE DIGITAR 'EXCLUIR') ─── */}
+      {/* ─── MODAL 3: EXCLUIR USUÁRIO POR COMPLETO ─── */}
       {modalDeleteUser && (
         <div className="modal" onClick={() => setModalDeleteUser(null)}>
-          <div onClick={e => e.stopPropagation()} style={{ ...MODAL_CARD_STYLE, width: 'min(92vw, 460px)' }}>
+          <div onClick={e => e.stopPropagation()} style={{ ...MODAL_CARD_STYLE, width: 'min(92vw, 440px)' }}>
             <div style={{ padding: '16px 24px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: '#991B1B' }}>Excluir Usuário</h3>
               <button onClick={() => setModalDeleteUser(null)} style={{ background: 'none', border: 0, cursor: 'pointer', padding: 4 }} aria-label="Fechar"><X size={18} /></button>
@@ -578,31 +573,18 @@ export default function Usuarios() {
               <p style={{ margin: 0, fontSize: 13, color: 'var(--text)' }}>
                 Tem certeza que deseja excluir permanentemente o usuário <b>{modalDeleteUser.nome}</b> ({modalDeleteUser.email})?
               </p>
-              <div style={{ background: '#FEF2F2', border: '1px solid #FCA5A5', padding: 12, borderRadius: 8, fontSize: 12, color: '#991B1B' }}>
-                Esta ação removerá o usuário do Auth e dos Perfis. O e-mail poderá ser recadastrado no futuro se necessário.
-              </div>
-              <div>
-                <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>
-                  Para confirmar, digite <b>EXCLUIR</b> no campo abaixo:
-                </label>
-                <input
-                  type="text"
-                  value={deleteConfirmText}
-                  onChange={e => setDeleteConfirmText(e.target.value)}
-                  placeholder="EXCLUIR"
-                  disabled={savingLoading}
-                  style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)' }}
-                />
+              <div style={{ background: '#FEF2F2', border: '1px solid #FCA5A5', padding: 12, borderRadius: 8, fontSize: 12, color: '#991B1B', lineHeight: 1.5 }}>
+                Esta ação removerá o usuário por completo do sistema (Auth e Perfis). Se cadastrado novamente no futuro, ele será considerado um usuário totalmente <b>novo</b>.
               </div>
             </div>
             <div style={{ padding: '12px 24px', borderTop: '1px solid var(--border)', background: 'var(--primary-bg)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               <Button onClick={() => setModalDeleteUser(null)} className="btn-secondary" disabled={savingLoading}>Cancelar</Button>
               <Button
                 onClick={handleConfirmDeleteUser}
-                disabled={savingLoading || deleteConfirmText.trim() !== 'EXCLUIR'}
+                disabled={savingLoading}
                 style={{ background: '#C53030', color: 'white' }}
               >
-                {savingLoading ? <><Loader2 size={14} className="spin" style={{ marginRight: 4 }} />Excluindo...</> : <><Trash2 size={14} style={{ marginRight: 4 }} />Excluir Usuário</>}
+                {savingLoading ? <><Loader2 size={14} className="spin" style={{ marginRight: 4 }} />Excluindo...</> : <><Trash2 size={14} style={{ marginRight: 4 }} />Sim, Excluir Usuário</>}
               </Button>
             </div>
           </div>

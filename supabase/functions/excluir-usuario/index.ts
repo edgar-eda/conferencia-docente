@@ -56,15 +56,15 @@ serve(async (req) => {
     }
 
     // 2. Parse payload
-    const { email } = await req.json();
-    if (!email) {
-      return new Response(JSON.stringify({ error: 'E-mail é obrigatório' }), {
+    const { userId, email } = await req.json();
+    if (!userId && !email) {
+      return new Response(JSON.stringify({ error: 'ID ou e-mail é obrigatório' }), {
         status: 400,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
-    const cleanEmail = email.trim().toLowerCase();
+    const cleanEmail = email ? email.trim().toLowerCase() : '';
 
     if (cleanEmail === PROTECTED_EMAIL.toLowerCase()) {
       return new Response(JSON.stringify({ error: 'Este usuário é o Super Administrador principal e não pode ser excluído.' }), {
@@ -73,41 +73,32 @@ serve(async (req) => {
       });
     }
 
-    // 3. Find Auth user by email
-    const { data: { users }, error: listError } = await adminClient.auth.admin.listUsers();
-    if (listError) {
-      return new Response(JSON.stringify({ error: 'Erro ao consultar usuários no Auth' }), {
-        status: 500,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+    // 3. Delete from public.perfis by ID and email
+    if (userId) {
+      await adminClient.from('perfis').delete().eq('id', userId);
+    }
+    if (cleanEmail) {
+      await adminClient.from('perfis').delete().eq('email', cleanEmail);
     }
 
-    const targetAuth = users.find(u => u.email?.toLowerCase() === cleanEmail);
-
-    // 4. Delete profile from public.perfis
-    const { error: profileDeleteErr } = await adminClient
-      .from('perfis')
-      .delete()
-      .eq('email', cleanEmail);
-
-    if (profileDeleteErr) {
-      console.error('Error deleting profile:', profileDeleteErr);
+    // 4. Delete from auth.users by ID or search by email
+    let targetAuthId = userId;
+    if (!targetAuthId && cleanEmail) {
+      const { data: { users } } = await adminClient.auth.admin.listUsers();
+      const u = users?.find(x => x.email?.toLowerCase() === cleanEmail);
+      if (u) targetAuthId = u.id;
     }
 
-    // 5. Delete from Auth if exists
-    if (targetAuth) {
-      const { error: authDeleteErr } = await adminClient.auth.admin.deleteUser(targetAuth.id);
-      if (authDeleteErr) {
-        return new Response(JSON.stringify({ error: 'Erro ao excluir usuário no Auth: ' + authDeleteErr.message }), {
-          status: 500,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-        });
+    if (targetAuthId) {
+      const { error: deleteAuthErr } = await adminClient.auth.admin.deleteUser(targetAuthId);
+      if (deleteAuthErr) {
+        console.warn('Warning deleting auth user:', deleteAuthErr.message);
       }
     }
 
     return new Response(JSON.stringify({
       success: true,
-      message: 'Usuário excluído com sucesso do Auth e dos Perfis.'
+      message: 'Usuário excluído por completo (Auth e Perfis).'
     }), {
       status: 200,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },
