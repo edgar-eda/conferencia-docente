@@ -1,6 +1,6 @@
 import type{ReactNode}from'react';
 import{NavLink,useNavigate}from'react-router-dom';
-import{LogOut,Menu,X,ChevronDown}from'lucide-react';
+import{LogOut,Menu,X,ChevronDown,KeyRound}from'lucide-react';
 import{useAuth}from'./AuthContext';
 import { getNavItems, profileLabel } from './lib/permissions';
 import{useState,useRef,useEffect}from'react';
@@ -70,6 +70,7 @@ export function Layout({children}:{children:ReactNode}){
                   <small>{profileLabel(profile?.perfil)}</small>
                 </div>
                 <hr/>
+                <button onClick={()=>{setAccountOpen(false);nav('/alterar-senha');}}><KeyRound size={16}/>Alterar minha senha</button>
                 <button onClick={()=>{setAccountOpen(false);signOut()}}><LogOut size={16}/>Sair</button>
               </div>
             )}

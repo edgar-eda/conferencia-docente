@@ -1,5 +1,4 @@
-import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -8,7 +7,7 @@ const corsHeaders = {
 
 const PROTECTED_EMAIL = 'edgareda2015@gmail.com';
 
-serve(async (req) => {
+Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
@@ -29,6 +28,7 @@ serve(async (req) => {
 
     const callerClient = createClient(supabaseUrl, supabaseAnonKey, {
       global: { headers: { Authorization: authHeader } },
+      auth: { persistSession: false, autoRefreshToken: false },
     });
 
     const { data: { user: callerUser }, error: callerError } = await callerClient.auth.getUser();
@@ -39,7 +39,10 @@ serve(async (req) => {
       });
     }
 
-    const adminClient = createClient(supabaseUrl, supabaseServiceKey);
+    // Admin client with service_role key
+    const adminClient = createClient(supabaseUrl, supabaseServiceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
 
     // Verify caller is active super_admin
     const { data: callerProfile } = await adminClient
@@ -49,7 +52,7 @@ serve(async (req) => {
       .single();
 
     if (!callerProfile || !callerProfile.ativo || callerProfile.perfil !== 'super_admin') {
-      return new Response(JSON.stringify({ error: 'Permissão insuficiente. Apenas Super Administrador pode atualizar usuários.' }), {
+      return new Response(JSON.stringify({ error: 'Permissão insuficiente. Apenas Super Administrador pode alterar usuários.' }), {
         status: 403,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
@@ -57,40 +60,52 @@ serve(async (req) => {
 
     // 2. Parse payload
     const { id, nome, perfil, ativo } = await req.json();
-    if (!id) {
-      return new Response(JSON.stringify({ error: 'ID do usuário é obrigatório' }), {
+
+    if (!id || !nome || !perfil || ativo === undefined) {
+      return new Response(JSON.stringify({ error: 'Campos id, nome, perfil e ativo são obrigatórios' }), {
         status: 400,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
-    // Check target profile
-    const { data: targetPerfil } = await adminClient
+    // 3. Fetch target user
+    const { data: targetProfile, error: targetErr } = await adminClient
       .from('perfis')
       .select('*')
       .eq('id', id)
       .single();
 
-    if (!targetPerfil) {
-      return new Response(JSON.stringify({ error: 'Perfil não encontrado' }), {
+    if (targetErr || !targetProfile) {
+      return new Response(JSON.stringify({ error: 'Usuário não encontrado' }), {
         status: 404,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
-    const isProtectedUser = targetPerfil.email.toLowerCase() === PROTECTED_EMAIL.toLowerCase();
+    // 4. Protect Super Admin account
+    if (targetProfile.email.toLowerCase() === PROTECTED_EMAIL.toLowerCase()) {
+      if (perfil !== 'super_admin') {
+        return new Response(JSON.stringify({ error: 'Não é permitido alterar o perfil do Super Administrador principal.' }), {
+          status: 400,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      if (ativo === false) {
+        return new Response(JSON.stringify({ error: 'Não é permitido desativar o Super Administrador principal.' }), {
+          status: 400,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+    }
 
-    const finalNome = nome ? nome.trim() : targetPerfil.nome;
-    const finalPerfil = isProtectedUser ? 'super_admin' : (perfil || targetPerfil.perfil);
-    const finalAtivo = isProtectedUser ? true : (ativo !== undefined ? Boolean(ativo) : targetPerfil.ativo);
-
-    // 3. Update public.perfis
+    // 5. Update public.perfis
+    const cleanNome = nome.trim();
     const { error: profileUpdateErr } = await adminClient
       .from('perfis')
       .update({
-        nome: finalNome,
-        perfil: finalPerfil,
-        ativo: finalAtivo,
+        nome: cleanNome,
+        perfil,
+        ativo,
       })
       .eq('id', id);
 
@@ -101,20 +116,19 @@ serve(async (req) => {
       });
     }
 
-    // 4. Update Auth user metadata and status if Auth user exists
-    try {
-      await adminClient.auth.admin.updateUserById(id, {
-        user_metadata: { nome: finalNome, perfil: finalPerfil },
-        ...(finalAtivo === false ? { ban_duration: 'none' } : {}),
-      });
-    } catch (authErr) {
-      console.warn('Auth update warning:', authErr);
+    // 6. Update Auth user metadata
+    const { error: authUpdateErr } = await adminClient.auth.admin.updateUserById(id, {
+      user_metadata: { nome: cleanNome, perfil },
+    });
+
+    if (authUpdateErr) {
+      console.warn('Auth metadata update warning:', authUpdateErr.message);
     }
 
     return new Response(JSON.stringify({
       success: true,
       message: 'Usuário atualizado com sucesso!',
-      user: { id, nome: finalNome, email: targetPerfil.email, perfil: finalPerfil, ativo: finalAtivo }
+      user: { id, nome: cleanNome, email: targetProfile.email, perfil, ativo }
     }), {
       status: 200,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },

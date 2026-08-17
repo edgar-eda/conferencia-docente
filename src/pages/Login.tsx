@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useState, useRef, type FormEvent } from 'react';
 import { supabase } from '../lib/supabase';
-import { Eye, EyeOff, LogIn, Loader2, X, KeyRound, UserPlus, AlertCircle, CheckCircle2, Mail } from 'lucide-react';
+import { Eye, EyeOff, LogIn, Loader2, X, KeyRound, UserPlus, AlertCircle, CheckCircle2, Mail, ArrowLeft, ArrowRight } from 'lucide-react';
 import logo from '../assets/LOGO.png';
 
 const VERSION = '1.0.0';
@@ -16,41 +16,478 @@ function validateEmail(v: string): string | undefined {
 }
 function validatePassword(v: string): string | undefined {
   if (!v) return 'Senha é obrigatória';
-  if (v.length < 6) return 'Senha deve ter pelo menos 6 caracteres';
+  if (v.length < 8) return 'A senha deve ter pelo menos 8 caracteres';
   return undefined;
 }
 
-// ─── Modal genérico de e-mail ──────────────────────────────────────────────
-function ModalEmail({
-  title,
-  subtitle,
-  btnLabel,
+// ─── Modal Primeiro Acesso (Direto sem e-mail) ──────────────────────────────
+function ModalPrimeiroAcesso({
   onClose,
-  onSend,
+  onOpenEsqueciSenha,
 }: {
-  title: string;
-  subtitle: string;
-  btnLabel: string;
   onClose: () => void;
-  onSend: (email: string) => Promise<void>;
+  onOpenEsqueciSenha: () => void;
 }) {
+  const [step, setStep] = useState<'verificar' | 'criar_senha'>('verificar');
+  const [email, setEmail] = useState('');
+  const [emailErr, setEmailErr] = useState('');
+  const [generalErr, setGeneralErr] = useState('');
+  const [jaConcluido, setJaConcluido] = useState(false);
+  const [verificando, setVerificando] = useState(false);
+
+  // Dados do usuário recuperados
+  const [userName, setUserName] = useState('');
+
+  // Step 2: Senha
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPwd, setShowPwd] = useState(false);
+  const [showConfirmPwd, setShowConfirmPwd] = useState(false);
+  const [pwdErr, setPwdErr] = useState('');
+  const [confirmErr, setConfirmErr] = useState('');
+  const [salvando, setSalvando] = useState(false);
+
+  // 1. Verificar e-mail
+  async function handleVerificar(e: FormEvent) {
+    e.preventDefault();
+    const err = validateEmail(email);
+    if (err) { setEmailErr(err); return; }
+    setEmailErr('');
+    setGeneralErr('');
+    setJaConcluido(false);
+    setVerificando(true);
+
+    const cleanEmail = email.trim().toLowerCase();
+
+    try {
+      const { data, error } = await supabase.functions.invoke('primeiro-acesso', {
+        body: { action: 'verificar', email: cleanEmail },
+      });
+
+      if (error) {
+        let msg = error.message;
+        try {
+          const bodyErr = await error.context?.json();
+          if (bodyErr?.error) msg = bodyErr.error;
+        } catch (_) {}
+        throw new Error(msg || 'Erro ao verificar e-mail.');
+      }
+
+      if (data?.status === 'ja_concluido') {
+        setJaConcluido(true);
+        setUserName(data.nome || '');
+        return;
+      }
+
+      if (data?.status === 'liberado') {
+        setUserName(data.nome || '');
+        setStep('criar_senha');
+        return;
+      }
+
+      if (data?.error) {
+        throw new Error(data.error);
+      }
+
+      throw new Error('Não foi possível verificar este e-mail. Contate o administrador.');
+    } catch (ex: any) {
+      setGeneralErr(ex.message || 'Erro ao verificar e-mail.');
+    } finally {
+      setVerificando(false);
+    }
+  }
+
+  // 2. Concluir primeiro acesso e fazer login direto
+  async function handleSalvarSenha(e: FormEvent) {
+    e.preventDefault();
+    let hasErr = false;
+
+    if (!password) {
+      setPwdErr('A senha é obrigatória.');
+      hasErr = true;
+    } else if (password.length < 8) {
+      setPwdErr('A senha deve ter no mínimo 8 caracteres.');
+      hasErr = true;
+    } else {
+      setPwdErr('');
+    }
+
+    if (!confirmPassword) {
+      setConfirmErr('Confirme sua nova senha.');
+      hasErr = true;
+    } else if (password !== confirmPassword) {
+      setConfirmErr('As senhas não conferem.');
+      hasErr = true;
+    } else {
+      setConfirmErr('');
+    }
+
+    if (hasErr) return;
+
+    setGeneralErr('');
+    setSalvando(true);
+    const cleanEmail = email.trim().toLowerCase();
+
+    try {
+      // Definir a senha por função segura
+      const { data, error } = await supabase.functions.invoke('primeiro-acesso', {
+        body: {
+          action: 'concluir',
+          email: cleanEmail,
+          password,
+        },
+      });
+
+      if (error) {
+        let msg = error.message;
+        try {
+          const bodyErr = await error.context?.json();
+          if (bodyErr?.error) msg = bodyErr.error;
+        } catch (_) {}
+        throw new Error(msg || 'Erro ao definir senha.');
+      }
+
+      if (data?.error) {
+        throw new Error(data.error);
+      }
+
+      // Autenticar automaticamente para iniciar a sessão
+      const { error: loginErr } = await supabase.auth.signInWithPassword({
+        email: cleanEmail,
+        password,
+      });
+
+      if (loginErr) {
+        throw new Error('Senha criada, mas ocorreu um erro ao entrar: ' + loginErr.message);
+      }
+
+      onClose();
+    } catch (ex: any) {
+      setGeneralErr(ex.message || 'Erro ao salvar a senha.');
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  return (
+    <div
+      className="modal"
+      style={{
+        position: 'fixed',
+        inset: 0,
+        background: 'rgba(0,0,0,.45)',
+        zIndex: 9999,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+      onClick={onClose}
+    >
+      <div
+        onClick={e => e.stopPropagation()}
+        style={{
+          background: '#fff',
+          borderRadius: 16,
+          padding: 28,
+          width: '100%',
+          maxWidth: 440,
+          boxShadow: '0 8px 40px rgba(0,0,0,.18)',
+          position: 'relative',
+        }}
+      >
+        <button
+          onClick={onClose}
+          style={{
+            position: 'absolute',
+            top: 14,
+            right: 14,
+            background: 'none',
+            border: 0,
+            cursor: 'pointer',
+            padding: 4,
+            color: 'var(--text-muted)',
+          }}
+          aria-label="Fechar"
+        >
+          <X size={18} />
+        </button>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+          <UserPlus size={22} style={{ color: 'var(--primary)' }} />
+          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>
+            {step === 'verificar' ? 'Primeiro acesso' : 'Criar senha de acesso'}
+          </h2>
+        </div>
+
+        {generalErr && (
+          <div
+            className="login-alert"
+            role="alert"
+            style={{ marginBottom: 14, display: 'flex', alignItems: 'center', gap: 6 }}
+          >
+            <AlertCircle size={15} style={{ flexShrink: 0 }} />
+            <span>{generalErr}</span>
+          </div>
+        )}
+
+        {/* ─── CASO: JÁ CONCLUIU O PRIMEIRO ACESSO ─── */}
+        {jaConcluido ? (
+          <div style={{ padding: '8px 0' }}>
+            <div
+              style={{
+                background: '#EFF6FF',
+                border: '1px solid #BFDBFE',
+                borderRadius: 10,
+                padding: '14px 16px',
+                marginBottom: 20,
+                fontSize: 13,
+                color: '#1E40AF',
+                lineHeight: 1.5,
+              }}
+            >
+              <b>Aviso:</b> Este usuário já concluiu o primeiro acesso. Entre com sua senha ou utilize Esqueci minha senha.
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <button
+                type="button"
+                className="login-submit"
+                onClick={onClose}
+                style={{ width: '100%', padding: '11px 16px', borderRadius: 10 }}
+              >
+                Voltar ao login
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  onClose();
+                  onOpenEsqueciSenha();
+                }}
+                style={{ width: '100%', padding: '11px 16px', borderRadius: 10 }}
+              >
+                Esqueci minha senha
+              </button>
+            </div>
+          </div>
+        ) : step === 'verificar' ? (
+          /* ─── PASSO 1: INFORMAR E-MAIL ─── */
+          <form onSubmit={handleVerificar} noValidate>
+            <p style={{ color: 'var(--text-muted)', fontSize: 13, margin: '0 0 16px', lineHeight: 1.5 }}>
+              Informe seu e-mail institucional cadastrado para criar sua senha de acesso.
+            </p>
+
+            <div className={`login-field${emailErr ? ' has-error' : ''}`}>
+              <label htmlFor="pa-email">E-mail institucional</label>
+              <input
+                id="pa-email"
+                type="email"
+                autoComplete="email"
+                placeholder="seu.nome@instituicao.edu.br"
+                value={email}
+                onChange={e => {
+                  setEmail(e.target.value);
+                  setEmailErr('');
+                  setGeneralErr('');
+                }}
+                disabled={verificando}
+                required
+              />
+              {emailErr && (
+                <span className="login-error" role="alert" style={{ marginTop: 4 }}>
+                  {emailErr}
+                </span>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, marginTop: 20 }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={onClose}
+                style={{ flex: 1 }}
+                disabled={verificando}
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                className="login-submit"
+                disabled={verificando}
+                style={{ flex: 2, padding: '10px 16px', borderRadius: 10 }}
+              >
+                {verificando ? (
+                  <><Loader2 size={16} className="spin" /> Verificando...</>
+                ) : (
+                  <><ArrowRight size={16} /> Continuar</>
+                )}
+              </button>
+            </div>
+          </form>
+        ) : (
+          /* ─── PASSO 2: CRIAR E CONFIRMAR SENHA ─── */
+          <form onSubmit={handleSalvarSenha} noValidate>
+            <div style={{ background: '#F8FAFC', border: '1px solid var(--border)', borderRadius: 8, padding: '10px 14px', marginBottom: 16 }}>
+              <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text)' }}>
+                {userName ? `Olá, ${userName}` : 'Novo usuário'}
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                {email}
+              </div>
+            </div>
+
+            {/* Nova Senha */}
+            <div className={`login-field${pwdErr ? ' has-error' : ''}`} style={{ marginBottom: 14 }}>
+              <label htmlFor="pa-password">Nova senha</label>
+              <div className="login-pwd-wrap">
+                <input
+                  id="pa-password"
+                  type={showPwd ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  placeholder="Mínimo 8 caracteres"
+                  value={password}
+                  onChange={e => {
+                    setPassword(e.target.value);
+                    setPwdErr('');
+                    setGeneralErr('');
+                  }}
+                  disabled={salvando}
+                  required
+                />
+                <button
+                  type="button"
+                  className="login-pwd-toggle"
+                  onClick={() => setShowPwd(!showPwd)}
+                  tabIndex={-1}
+                  aria-label={showPwd ? 'Ocultar' : 'Mostrar'}
+                >
+                  {showPwd ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
+              {pwdErr && (
+                <span className="login-error" role="alert" style={{ marginTop: 4 }}>
+                  {pwdErr}
+                </span>
+              )}
+            </div>
+
+            {/* Confirmar Nova Senha */}
+            <div className={`login-field${confirmErr ? ' has-error' : ''}`} style={{ marginBottom: 20 }}>
+              <label htmlFor="pa-confirm">Confirmar nova senha</label>
+              <div className="login-pwd-wrap">
+                <input
+                  id="pa-confirm"
+                  type={showConfirmPwd ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  placeholder="Repita a senha criada"
+                  value={confirmPassword}
+                  onChange={e => {
+                    setConfirmPassword(e.target.value);
+                    setConfirmErr('');
+                    setGeneralErr('');
+                  }}
+                  disabled={salvando}
+                  required
+                />
+                <button
+                  type="button"
+                  className="login-pwd-toggle"
+                  onClick={() => setShowConfirmPwd(!showConfirmPwd)}
+                  tabIndex={-1}
+                  aria-label={showConfirmPwd ? 'Ocultar' : 'Mostrar'}
+                >
+                  {showConfirmPwd ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
+              {confirmErr && (
+                <span className="login-error" role="alert" style={{ marginTop: 4 }}>
+                  {confirmErr}
+                </span>
+              )}
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => {
+                  setStep('verificar');
+                  setGeneralErr('');
+                }}
+                style={{ flex: 1 }}
+                disabled={salvando}
+              >
+                <ArrowLeft size={15} /> Voltar
+              </button>
+              <button
+                type="submit"
+                className="login-submit"
+                disabled={salvando}
+                style={{ flex: 2, padding: '10px 16px', borderRadius: 10 }}
+              >
+                {salvando ? (
+                  <><Loader2 size={16} className="spin" /> Salvando...</>
+                ) : (
+                  <><KeyRound size={16} /> Salvar e entrar</>
+                )}
+              </button>
+            </div>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── Modal Esqueci Minha Senha (com envio de link por e-mail) ───────────────
+function ModalEsqueciSenha({ onClose }: { onClose: () => void }) {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
   const [err, setErr] = useState('');
+  const [cooldown, setCooldown] = useState(0);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  async function handle(e: FormEvent) {
+  function startCooldown() {
+    setCooldown(60);
+    if (timerRef.current) clearInterval(timerRef.current);
+    timerRef.current = setInterval(() => {
+      setCooldown(prev => {
+        if (prev <= 1) { clearInterval(timerRef.current!); return 0; }
+        return prev - 1;
+      });
+    }, 1000);
+  }
+
+  async function handleSend(e: FormEvent) {
     e.preventDefault();
+    if (cooldown > 0 || loading) return;
     const errEmail = validateEmail(email);
     if (errEmail) { setErr(errEmail); return; }
     setErr('');
     setLoading(true);
     try {
-      await onSend(email.trim().toLowerCase());
+      const cleanEmail = email.trim().toLowerCase();
+      const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+        redirectTo: `${window.location.origin}/redefinir-senha`,
+      });
+      if (error) {
+        throw error;
+      }
       setSent(true);
+      startCooldown();
     } catch (ex: any) {
-      // Nunca revelar se o e-mail existe — mensagem sempre neutra
-      setSent(true);
+      const msg = (ex?.message || '').toLowerCase();
+      if (msg.includes('rate limit') || msg.includes('429') || msg.includes('email rate limit')) {
+        setErr('Limite temporário de envio atingido. Aguarde até 1 hora antes de solicitar outro link.');
+      } else if (msg.includes('smtp') || msg.includes('send')) {
+        setErr('Erro ao enviar e-mail. Tente novamente mais tarde.');
+      } else if (ex?.message) {
+        setErr(ex.message);
+      } else {
+        setErr('Não foi possível enviar o e-mail. Tente novamente.');
+      }
+      startCooldown();
     } finally {
       setLoading(false);
     }
@@ -59,16 +496,41 @@ function ModalEmail({
   return (
     <div
       className="modal"
-      style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,.45)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+      style={{
+        position: 'fixed',
+        inset: 0,
+        background: 'rgba(0,0,0,.45)',
+        zIndex: 9999,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
       onClick={onClose}
     >
       <div
         onClick={e => e.stopPropagation()}
-        style={{ background: '#fff', borderRadius: 16, padding: 28, width: '100%', maxWidth: 420, boxShadow: '0 8px 40px rgba(0,0,0,.18)', position: 'relative' }}
+        style={{
+          background: '#fff',
+          borderRadius: 16,
+          padding: 28,
+          width: '100%',
+          maxWidth: 440,
+          boxShadow: '0 8px 40px rgba(0,0,0,.18)',
+          position: 'relative',
+        }}
       >
         <button
           onClick={onClose}
-          style={{ position: 'absolute', top: 14, right: 14, background: 'none', border: 0, cursor: 'pointer', padding: 4, color: 'var(--text-muted)' }}
+          style={{
+            position: 'absolute',
+            top: 14,
+            right: 14,
+            background: 'none',
+            border: 0,
+            cursor: 'pointer',
+            padding: 4,
+            color: 'var(--text-muted)',
+          }}
           aria-label="Fechar"
         >
           <X size={18} />
@@ -76,7 +538,24 @@ function ModalEmail({
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
           <Mail size={22} style={{ color: 'var(--primary)' }} />
-          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>{title}</h2>
+          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Recuperar senha</h2>
+        </div>
+
+        <div
+          style={{
+            background: '#FEF9C3',
+            border: '1px solid #FDE047',
+            borderRadius: 8,
+            padding: '10px 12px',
+            marginBottom: 14,
+            fontSize: 12,
+            color: '#713F12',
+            lineHeight: 1.5,
+          }}
+        >
+          <b>⚠️ Limite de envio:</b> O serviço padrão de e-mail possui limite de envio.
+          Após várias solicitações, um novo link poderá ficar disponível somente depois de{' '}
+          <b>aproximadamente 1 hora</b>. Solicite uma vez e use somente o link mais recente.
         </div>
 
         {sent ? (
@@ -87,18 +566,19 @@ function ModalEmail({
               <br /><br />
               Verifique também <b>Caixa de entrada, Spam, Lixo eletrônico</b> e <b>Outros</b>.
             </p>
-            <button
-              className="login-submit"
-              onClick={onClose}
-              style={{ marginTop: 20, padding: '10px 28px' }}
-            >
+            {cooldown > 0 && (
+              <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 10 }}>
+                Próximo envio disponível em <b>{cooldown}s</b>
+              </p>
+            )}
+            <button className="login-submit" onClick={onClose} style={{ marginTop: 20, padding: '10px 28px' }}>
               Fechar
             </button>
           </div>
         ) : (
-          <form onSubmit={handle} noValidate>
+          <form onSubmit={handleSend} noValidate>
             <p style={{ color: 'var(--text-muted)', fontSize: 13, margin: '0 0 16px', lineHeight: 1.5 }}>
-              {subtitle}
+              Informe seu e-mail. Você receberá um link para redefinir sua senha.
             </p>
 
             {err && (
@@ -109,18 +589,24 @@ function ModalEmail({
             )}
 
             <div className="login-field">
-              <label htmlFor="modal-email">E-mail</label>
+              <label htmlFor="esq-email">E-mail</label>
               <input
-                id="modal-email"
+                id="esq-email"
                 type="email"
                 autoComplete="email"
                 placeholder="seu@email.com"
                 value={email}
                 onChange={e => { setEmail(e.target.value); setErr(''); }}
-                disabled={loading}
+                disabled={loading || cooldown > 0}
                 required
               />
             </div>
+
+            {cooldown > 0 && !sent && (
+              <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 8 }}>
+                Próximo envio disponível em <b>{cooldown}s</b>
+              </p>
+            )}
 
             <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
               <button
@@ -135,10 +621,14 @@ function ModalEmail({
               <button
                 type="submit"
                 className="login-submit"
-                disabled={loading}
+                disabled={loading || cooldown > 0}
                 style={{ flex: 2, padding: '10px 16px', borderRadius: 10 }}
               >
-                {loading ? <><Loader2 size={16} className="spin" /> Enviando...</> : btnLabel}
+                {loading
+                  ? <><Loader2 size={16} className="spin" /> Enviando...</>
+                  : cooldown > 0
+                    ? `Aguarde ${cooldown}s`
+                    : 'Enviar link de recuperação'}
               </button>
             </div>
           </form>
@@ -148,7 +638,7 @@ function ModalEmail({
   );
 }
 
-// ─── Página Login ───────────────────────────────────────────────────────────
+// ─── Página Login Principal ──────────────────────────────────────────────────
 export default function Login() {
   const [email, setEmail] = useState(() => localStorage.getItem(REMEMBER_KEY) || '');
   const [password, setPassword] = useState('');
@@ -183,47 +673,18 @@ export default function Login() {
     setSubmitting(false);
   };
 
-  // ─── Primeiro Acesso ───────────────────────────────────────────────────
-  async function handlePrimeiroAcesso(userEmail: string) {
-    // Verificar se o e-mail está ativo no banco (RPC anon)
-    const { data: ativo } = await supabase.rpc('verificar_email_ativo', { p_email: userEmail });
-
-    if (ativo) {
-      // Enviar link para /criar-senha somente se o usuário existir e estiver ativo
-      await supabase.auth.resetPasswordForEmail(userEmail, {
-        redirectTo: `${window.location.origin}/criar-senha`,
-      });
-    }
-    // Sempre resolve (sem revelar se existe)
-  }
-
-  // ─── Esqueci Senha ─────────────────────────────────────────────────────
-  async function handleEsqueciSenha(userEmail: string) {
-    await supabase.auth.resetPasswordForEmail(userEmail, {
-      redirectTo: `${window.location.origin}/redefinir-senha`,
-    });
-    // Sempre resolve (sem revelar se existe)
-  }
-
   return (
     <div className="login-page">
       {modalPrimeiroAcesso && (
-        <ModalEmail
-          title="Primeiro acesso"
-          subtitle="Informe seu e-mail institucional. Você receberá um link para criar sua senha."
-          btnLabel="Enviar link para criar senha"
+        <ModalPrimeiroAcesso
           onClose={() => setModalPrimeiroAcesso(false)}
-          onSend={handlePrimeiroAcesso}
+          onOpenEsqueciSenha={() => setModalEsqueciSenha(true)}
         />
       )}
 
       {modalEsqueciSenha && (
-        <ModalEmail
-          title="Recuperar senha"
-          subtitle="Informe seu e-mail. Você receberá um link para redefinir sua senha."
-          btnLabel="Enviar link de recuperação"
+        <ModalEsqueciSenha
           onClose={() => setModalEsqueciSenha(false)}
-          onSend={handleEsqueciSenha}
         />
       )}
 
@@ -296,7 +757,7 @@ export default function Login() {
               id="login-password"
               type={showPwd ? 'text' : 'password'}
               autoComplete="current-password"
-              placeholder="••••••"
+              placeholder="••••••••"
               value={password}
               onChange={e => { setPassword(e.target.value); clearError('password'); }}
               onBlur={() => { const err = validatePassword(password); if (err) setErrors(p => ({ ...p, password: err })); }}

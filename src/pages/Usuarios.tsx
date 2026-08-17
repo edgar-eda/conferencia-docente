@@ -476,7 +476,7 @@ export default function Usuarios() {
             <form onSubmit={handleCreateUserProfile} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, margin: 0 }}>
               <div style={{ flex: 1, overflowY: 'auto', padding: '16px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', padding: 12, borderRadius: 8, fontSize: 12, color: '#1E40AF', lineHeight: 1.5 }}>
-                  O usuário será criado no Auth e nos Perfis com <b>acesso pendente</b>. Nenhum e-mail é enviado agora. Use <b>"Enviar link"</b> para disponibilizar a criação de senha.
+                  O usuário será criado no Auth e nos Perfis com <b>acesso pendente</b>. Ele poderá criar sua senha diretamente pelo botão <b>"Primeiro acesso"</b> na tela inicial.
                 </div>
 
                 <div>

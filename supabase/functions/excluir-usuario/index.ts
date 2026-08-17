@@ -1,5 +1,4 @@
-import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -8,7 +7,7 @@ const corsHeaders = {
 
 const PROTECTED_EMAIL = 'edgareda2015@gmail.com';
 
-serve(async (req) => {
+Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }
@@ -29,6 +28,7 @@ serve(async (req) => {
 
     const callerClient = createClient(supabaseUrl, supabaseAnonKey, {
       global: { headers: { Authorization: authHeader } },
+      auth: { persistSession: false, autoRefreshToken: false },
     });
 
     const { data: { user: callerUser }, error: callerError } = await callerClient.auth.getUser();
@@ -39,7 +39,10 @@ serve(async (req) => {
       });
     }
 
-    const adminClient = createClient(supabaseUrl, supabaseServiceKey);
+    // Admin client with service_role key
+    const adminClient = createClient(supabaseUrl, supabaseServiceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
 
     // Verify caller is active super_admin
     const { data: callerProfile } = await adminClient
@@ -56,49 +59,55 @@ serve(async (req) => {
     }
 
     // 2. Parse payload
-    const { userId, email } = await req.json();
-    if (!userId && !email) {
-      return new Response(JSON.stringify({ error: 'ID ou e-mail é obrigatório' }), {
+    const { id } = await req.json();
+
+    if (!id) {
+      return new Response(JSON.stringify({ error: 'ID do usuário é obrigatório' }), {
         status: 400,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
-    const cleanEmail = email ? email.trim().toLowerCase() : '';
+    // 3. Fetch target user
+    const { data: targetProfile } = await adminClient
+      .from('perfis')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
 
-    if (cleanEmail === PROTECTED_EMAIL.toLowerCase()) {
-      return new Response(JSON.stringify({ error: 'Este usuário é o Super Administrador principal e não pode ser excluído.' }), {
-        status: 403,
+    if (targetProfile && targetProfile.email.toLowerCase() === PROTECTED_EMAIL.toLowerCase()) {
+      return new Response(JSON.stringify({ error: 'Não é permitido excluir o Super Administrador principal.' }), {
+        status: 400,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
-    // 3. Delete from public.perfis by ID and email
-    if (userId) {
-      await adminClient.from('perfis').delete().eq('id', userId);
-    }
-    if (cleanEmail) {
-      await adminClient.from('perfis').delete().eq('email', cleanEmail);
-    }
-
-    // 4. Delete from auth.users by ID or search by email
-    let targetAuthId = userId;
-    if (!targetAuthId && cleanEmail) {
-      const { data: { users } } = await adminClient.auth.admin.listUsers();
-      const u = users?.find(x => x.email?.toLowerCase() === cleanEmail);
-      if (u) targetAuthId = u.id;
+    // Also check Auth user directly in case perfil was missing
+    const { data: { user: targetAuthUser } } = await adminClient.auth.admin.getUserById(id);
+    if (targetAuthUser && targetAuthUser.email?.toLowerCase() === PROTECTED_EMAIL.toLowerCase()) {
+      return new Response(JSON.stringify({ error: 'Não é permitido excluir o Super Administrador principal.' }), {
+        status: 400,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
     }
 
-    if (targetAuthId) {
-      const { error: deleteAuthErr } = await adminClient.auth.admin.deleteUser(targetAuthId);
+    // 4. Delete from public.perfis first
+    await adminClient.from('perfis').delete().eq('id', id);
+
+    // 5. Delete from Supabase Auth
+    if (targetAuthUser) {
+      const { error: deleteAuthErr } = await adminClient.auth.admin.deleteUser(id);
       if (deleteAuthErr) {
-        console.warn('Warning deleting auth user:', deleteAuthErr.message);
+        return new Response(JSON.stringify({ error: 'Erro ao excluir usuário do Auth: ' + deleteAuthErr.message }), {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
       }
     }
 
     return new Response(JSON.stringify({
       success: true,
-      message: 'Usuário excluído por completo (Auth e Perfis).'
+      message: 'Usuário excluído com sucesso do Auth e do sistema.',
     }), {
       status: 200,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' },

@@ -10,6 +10,7 @@ import Finalizacao from './pages/Finalizacao';
 import Usuarios from './pages/Usuarios';
 import CriarSenha from './pages/CriarSenha';
 import RedefinirSenha from './pages/RedefinirSenha';
+import AlterarSenha from './pages/AlterarSenha';
 import { hasPermission, getDefaultRoute } from './lib/permissions';
 import type { Role } from './types';
 import { useEffect } from 'react';
@@ -159,6 +160,15 @@ function Inner() {
           element={
             <ProtectedRoute perm="usuarios">
               <Usuarios />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/alterar-senha"
+          element={
+            <ProtectedRoute perm="inicio">
+              <AlterarSenha />
             </ProtectedRoute>
           }
         />
