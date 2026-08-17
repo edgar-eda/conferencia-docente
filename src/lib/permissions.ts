@@ -1,12 +1,12 @@
 import type { Role } from '../types';
 
-export type Permission = 'inicio' | 'conferencia' | 'finalizacao' | 'consolidado' | 'documentos' | 'usuarios';
+export type Permission = 'inicio' | 'conferencia' | 'finalizacao' | 'documentos' | 'usuarios';
 
-// ─── Matriz central de permissões ──────────────────────────────────────────
+// ─── Matriz central de permissões estrita ──────────────────────────────────
 const PERMISSIONS: Record<Role, Permission[]> = {
-  super_admin: ['inicio', 'conferencia', 'finalizacao', 'consolidado', 'documentos', 'usuarios'],
+  super_admin: ['inicio', 'conferencia', 'finalizacao', 'documentos', 'usuarios'],
   admin:       ['inicio', 'conferencia', 'documentos'],
-  diretor:     ['inicio', 'finalizacao', 'consolidado'],
+  diretor:     ['inicio', 'finalizacao'],
 };
 
 export function hasPermission(role: Role | null | undefined, perm: Permission): boolean {
@@ -102,7 +102,6 @@ export function getNavItems(role: Role | null | undefined): NavItem[] {
     inicio:      { label: 'Início',                  path: '/',            perm: 'inicio'      },
     conferencia: { label: 'Conferência',             path: '/conferencia', perm: 'conferencia' },
     finalizacao: { label: 'Aprovados / Divergências', path: '/finalizacao', perm: 'finalizacao' },
-    consolidado: { label: 'Consolidado',             path: '/consolidado', perm: 'consolidado' },
     documentos:  { label: 'Documentos',              path: '/documentos',  perm: 'documentos'  },
     usuarios:    { label: 'Usuários',                path: '/usuarios',    perm: 'usuarios'    },
   };

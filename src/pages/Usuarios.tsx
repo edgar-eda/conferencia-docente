@@ -6,11 +6,10 @@ import { Badge, Button, Card } from '../components';
 import { profileLabel, isSuperAdmin } from '../lib/permissions';
 import type { Role } from '../types';
 import {
-  UserPlus, Shield, UserCheck, UserX, KeyRound, History, Edit2,
-  AlertCircle, CheckCircle2, X, Lock, Clock, Send,
+  UserPlus, Shield, UserCheck, UserX, History, Edit2,
+  AlertCircle, CheckCircle2, X, Lock, Clock, Send, Loader2,
 } from 'lucide-react';
 
-// E-mail do super_admin protegido — nunca pode ser desativado, rebaixado ou excluído
 const PROTECTED_EMAIL = 'edgareda2015@gmail.com';
 
 type UserProfileRow = {
@@ -35,6 +34,18 @@ function isProtected(u: UserProfileRow) {
   return u.email.toLowerCase() === PROTECTED_EMAIL.toLowerCase();
 }
 
+const MODAL_CARD_STYLE: React.CSSProperties = {
+  width: 'min(92vw, 480px)',
+  maxHeight: '88vh',
+  display: 'flex',
+  flexDirection: 'column',
+  overflow: 'hidden',
+  borderRadius: 'var(--radius)',
+  background: 'var(--card-bg)',
+  border: '1px solid var(--border)',
+  boxShadow: 'var(--shadow-lg)',
+};
+
 export default function Usuarios() {
   const { profile: currentProfile } = useAuth();
   const queryClient = useQueryClient();
@@ -46,8 +57,13 @@ export default function Usuarios() {
   const [modalEditName, setModalEditName] = useState<UserProfileRow | null>(null);
   const [modalChangeRole, setModalChangeRole] = useState<UserProfileRow | null>(null);
   const [modalHistory, setModalHistory] = useState<UserProfileRow | null>(null);
+  const [modalToggleStatus, setModalToggleStatus] = useState<UserProfileRow | null>(null);
+  const [modalSendLink, setModalSendLink] = useState<UserProfileRow | null>(null);
 
-  // Form states
+  // Form & action loading states
+  const [creatingLoading, setCreatingLoading] = useState(false);
+  const [savingLoading, setSavingLoading] = useState(false);
+
   const [newNome, setNewNome] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newPerfil, setNewPerfil] = useState<Role>('admin');
@@ -84,7 +100,7 @@ export default function Usuarios() {
 
   const isSuper = isSuperAdmin(currentProfile?.perfil);
 
-  // ── Criar usuário (apenas perfis — sem Auth account automático) ──────────
+  // ── Criar usuário via Edge Function (Auth + Perfis) ──────────────────────
   async function handleCreateUserProfile(e: React.FormEvent) {
     e.preventDefault();
     if (!newNome.trim() || !newEmail.trim()) {
@@ -93,32 +109,42 @@ export default function Usuarios() {
     }
     const emailLower = newEmail.trim().toLowerCase();
 
-    // Verificar duplicata
     const jaExiste = usuarios.some(u => u.email.toLowerCase() === emailLower);
     if (jaExiste) {
-      setMsg({ type: 'error', text: 'Já existe um perfil com este e-mail.' });
+      setMsg({ type: 'error', text: 'Já existe um perfil cadastrado com este e-mail.' });
       return;
     }
 
+    setCreatingLoading(true);
     try {
-      const { error } = await supabase.from('perfis').insert({
-        nome: newNome.trim(),
-        email: emailLower,
-        perfil: newPerfil,
-        ativo: true,
-        primeiro_acesso_concluido: false,
+      const { data, error } = await supabase.functions.invoke('criar-usuario', {
+        body: {
+          nome: newNome.trim(),
+          email: emailLower,
+          perfil: newPerfil,
+        },
       });
-      if (error) throw error;
+
+      if (error) {
+        throw new Error(error.message || 'Erro ao comunicar com o servidor de autenticação.');
+      }
+
+      if (!data?.success) {
+        throw new Error(data?.error || 'Erro ao cadastrar usuário.');
+      }
 
       setMsg({
         type: 'success',
-        text: `Perfil de "${newNome.trim()}" cadastrado. Use "Enviar link de primeiro acesso" para que o usuário crie a senha.`,
+        text: `Usuário "${newNome.trim()}" cadastrado com sucesso! Use "Enviar link de primeiro acesso" para que o usuário defina a própria senha.`,
       });
       setModalCreateOpen(false);
-      setNewNome(''); setNewEmail('');
+      setNewNome('');
+      setNewEmail('');
       queryClient.invalidateQueries({ queryKey: ['usuarios'] });
     } catch (err: any) {
       setMsg({ type: 'error', text: err.message || 'Erro ao cadastrar usuário.' });
+    } finally {
+      setCreatingLoading(false);
     }
   }
 
@@ -126,6 +152,8 @@ export default function Usuarios() {
   async function handleSaveEditName(e: React.FormEvent) {
     e.preventDefault();
     if (!modalEditName || !editNomeInput.trim()) return;
+
+    setSavingLoading(true);
     try {
       const { error } = await supabase
         .from('perfis')
@@ -137,6 +165,8 @@ export default function Usuarios() {
       queryClient.invalidateQueries({ queryKey: ['usuarios'] });
     } catch (err: any) {
       setMsg({ type: 'error', text: err.message || 'Erro ao atualizar nome.' });
+    } finally {
+      setSavingLoading(false);
     }
   }
 
@@ -148,7 +178,12 @@ export default function Usuarios() {
       setModalChangeRole(null);
       return;
     }
-    if (selectedNewPerfil === modalChangeRole.perfil) { setModalChangeRole(null); return; }
+    if (selectedNewPerfil === modalChangeRole.perfil) {
+      setModalChangeRole(null);
+      return;
+    }
+
+    setSavingLoading(true);
     try {
       const { error } = await supabase
         .from('perfis')
@@ -170,54 +205,70 @@ export default function Usuarios() {
       queryClient.invalidateQueries({ queryKey: ['usuarios'] });
     } catch (err: any) {
       setMsg({ type: 'error', text: err.message || 'Erro ao alterar perfil.' });
+    } finally {
+      setSavingLoading(false);
     }
   }
 
   // ── Ativar / Desativar ───────────────────────────────────────────────────
-  async function handleToggleStatus(u: UserProfileRow) {
-    if (u.id === currentProfile?.id) {
+  async function handleConfirmToggleStatus() {
+    if (!modalToggleStatus) return;
+    if (modalToggleStatus.id === currentProfile?.id) {
       setMsg({ type: 'error', text: 'Você não pode desativar o seu próprio perfil.' });
+      setModalToggleStatus(null);
       return;
     }
-    if (isProtected(u)) {
+    if (isProtected(modalToggleStatus)) {
       setMsg({ type: 'error', text: 'Este usuário é protegido e não pode ser desativado.' });
+      setModalToggleStatus(null);
       return;
     }
-    const newStatus = !u.ativo;
+
+    const newStatus = !modalToggleStatus.ativo;
+    setSavingLoading(true);
     try {
-      const { error } = await supabase.from('perfis').update({ ativo: newStatus }).eq('id', u.id);
+      const { error } = await supabase.from('perfis').update({ ativo: newStatus }).eq('id', modalToggleStatus.id);
       if (error) throw error;
 
       await supabase.from('auditoria').insert({
         tabela: 'perfis',
-        registro_id: u.id,
+        registro_id: modalToggleStatus.id,
         usuario_id: currentProfile?.id,
         acao: newStatus ? 'ATIVAR_USUARIO' : 'DESATIVAR_USUARIO',
-        dados_anteriores: { ativo: u.ativo },
+        dados_anteriores: { ativo: modalToggleStatus.ativo },
         dados_novos: { ativo: newStatus },
       });
 
-      setMsg({ type: 'info', text: `Usuário "${u.nome}" foi ${newStatus ? 'ativado' : 'desativado'}.` });
+      setMsg({ type: 'info', text: `Usuário "${modalToggleStatus.nome}" foi ${newStatus ? 'ativado' : 'desativado'}.` });
+      setModalToggleStatus(null);
       queryClient.invalidateQueries({ queryKey: ['usuarios'] });
     } catch (err: any) {
       setMsg({ type: 'error', text: err.message || 'Erro ao alterar status.' });
+    } finally {
+      setSavingLoading(false);
     }
   }
 
-  // ── Enviar link de primeiro acesso / redefinição ─────────────────────────
-  async function handleEnviarLink(u: UserProfileRow) {
-    const redirectPath = u.primeiro_acesso_concluido ? '/redefinir-senha' : '/criar-senha';
+  // ── Enviar link ──────────────────────────────────────────────────────────
+  async function handleConfirmSendLink() {
+    if (!modalSendLink) return;
+    const redirectPath = modalSendLink.primeiro_acesso_concluido ? '/redefinir-senha' : '/criar-senha';
+
+    setSavingLoading(true);
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(u.email, {
+      const { error } = await supabase.auth.resetPasswordForEmail(modalSendLink.email, {
         redirectTo: `${window.location.origin}${redirectPath}`,
       });
       if (error) throw error;
       setMsg({
         type: 'success',
-        text: `Link de ${u.primeiro_acesso_concluido ? 'redefinição' : 'primeiro acesso'} enviado para "${u.email}". Verifique também Spam e Lixo eletrônico.`,
+        text: `Link de ${modalSendLink.primeiro_acesso_concluido ? 'redefinição' : 'primeiro acesso'} enviado para "${modalSendLink.email}". Verifique também Caixa de Entrada, Spam, Lixo eletrônico e Outros.`,
       });
+      setModalSendLink(null);
     } catch (err: any) {
       setMsg({ type: 'error', text: err.message || 'Erro ao enviar e-mail.' });
+    } finally {
+      setSavingLoading(false);
     }
   }
 
@@ -276,7 +327,7 @@ export default function Usuarios() {
         </div>
       )}
 
-      {/* TABELA */}
+      {/* TABELA DE USUÁRIOS */}
       <div className="tableWrap">
         <table>
           <thead>
@@ -305,7 +356,7 @@ export default function Usuarios() {
                     <td>
                       <b>{u.nome}</b>{' '}
                       {isSelf && <small style={{ color: 'var(--primary)' }}>(Você)</small>}
-                      {protected_ && <small style={{ color: '#7C3AED', marginLeft: 4 }}>🔒</small>}
+                      {protected_ && <small style={{ color: '#7C3AED', marginLeft: 4 }} title="Usuário Protegido">🔒</small>}
                     </td>
                     <td style={{ fontSize: 13 }}>{u.email}</td>
                     <td>
@@ -349,21 +400,21 @@ export default function Usuarios() {
 
                         {/* Ativar / Desativar */}
                         <Button
-                          onClick={() => handleToggleStatus(u)}
+                          onClick={() => setModalToggleStatus(u)}
                           disabled={isSelf || protected_}
                           className="btn-secondary"
                           style={{
                             fontSize: 11, padding: '4px 8px',
                             color: (isSelf || protected_) ? '#A0AEC0' : u.ativo ? '#C53030' : '#2F8061',
                           }}
-                          title={protected_ ? 'Usuário protegido' : isSelf ? 'Você não pode desativar seu próprio usuário' : u.ativo ? 'Desativar' : 'Ativar'}
+                          title={protected_ ? 'Usuário protegido' : isSelf ? 'Você não pode desativar seu próprio usuário' : u.ativo ? 'Desativar usuário' : 'Ativar usuário'}
                         >
                           {u.ativo ? <UserX size={13} /> : <UserCheck size={13} />}
                         </Button>
 
-                        {/* Enviar link (primeiro acesso ou recuperação) */}
+                        {/* Enviar link */}
                         <Button
-                          onClick={() => handleEnviarLink(u)}
+                          onClick={() => setModalSendLink(u)}
                           disabled={!u.ativo}
                           className="btn-secondary"
                           style={{ fontSize: 11, padding: '4px 8px' }}
@@ -372,7 +423,7 @@ export default function Usuarios() {
                           <Send size={13} />
                         </Button>
 
-                        {/* Ver Histórico */}
+                        {/* Histórico */}
                         <Button
                           onClick={() => setModalHistory(u)}
                           className="btn-secondary"
@@ -391,18 +442,18 @@ export default function Usuarios() {
         </table>
       </div>
 
-      {/* MODAL: CRIAR USUÁRIO */}
+      {/* ─── MODAL 1: CRIAR USUÁRIO (OVERLAY FIXO) ─── */}
       {modalCreateOpen && (
-        <div className="modal-backdrop" onClick={() => setModalCreateOpen(false)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 480 }}>
-            <div className="modal-header">
-              <h3>Criar Usuário</h3>
-              <button className="modal-close" onClick={() => setModalCreateOpen(false)}><X size={18} /></button>
+        <div className="modal" onClick={() => setModalCreateOpen(false)}>
+          <div onClick={e => e.stopPropagation()} style={MODAL_CARD_STYLE}>
+            <div style={{ padding: '16px 24px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Criar Usuário</h3>
+              <button onClick={() => setModalCreateOpen(false)} style={{ background: 'none', border: 0, cursor: 'pointer', padding: 4, color: 'var(--text-muted)' }} aria-label="Fechar"><X size={18} /></button>
             </div>
-            <form onSubmit={handleCreateUserProfile}>
-              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', padding: 12, borderRadius: 8, fontSize: 12, color: '#1E40AF' }}>
-                  O usuário receberá um link de primeiro acesso para criar a própria senha. Nenhum e-mail é enviado automaticamente neste momento.
+            <form onSubmit={handleCreateUserProfile} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, margin: 0 }}>
+              <div style={{ flex: 1, overflowY: 'auto', padding: '16px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', padding: 12, borderRadius: 8, fontSize: 12, color: '#1E40AF', lineHeight: 1.5 }}>
+                  O usuário será cadastrado no sistema com <b>acesso pendente</b>. Nenhum e-mail é enviado automaticamente agora. Use <b>"Enviar link"</b> para disponibilizar a criação de senha.
                 </div>
 
                 <div>
@@ -411,6 +462,7 @@ export default function Usuarios() {
                     type="text" required value={newNome}
                     onChange={e => setNewNome(e.target.value)}
                     placeholder="Ex: João da Silva"
+                    disabled={creatingLoading}
                     style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)' }}
                   />
                 </div>
@@ -421,6 +473,7 @@ export default function Usuarios() {
                     type="email" required value={newEmail}
                     onChange={e => setNewEmail(e.target.value)}
                     placeholder="usuario@instituicao.edu.br"
+                    disabled={creatingLoading}
                     style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)' }}
                   />
                 </div>
@@ -429,6 +482,7 @@ export default function Usuarios() {
                   <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>Perfil de Acesso</label>
                   <select
                     value={newPerfil} onChange={e => setNewPerfil(e.target.value as Role)}
+                    disabled={creatingLoading}
                     style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)' }}
                   >
                     <option value="super_admin">Super Administrador</option>
@@ -438,53 +492,58 @@ export default function Usuarios() {
                 </div>
               </div>
 
-              <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
-                <Button type="button" onClick={() => setModalCreateOpen(false)} className="btn-secondary">Cancelar</Button>
-                <Button type="submit"><UserPlus size={14} style={{ marginRight: 4 }} />Cadastrar</Button>
+              <div style={{ padding: '12px 24px', borderTop: '1px solid var(--border)', background: 'var(--primary-bg)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <Button type="button" onClick={() => setModalCreateOpen(false)} className="btn-secondary" disabled={creatingLoading}>Cancelar</Button>
+                <Button type="submit" disabled={creatingLoading}>
+                  {creatingLoading ? <><Loader2 size={14} className="spin" style={{ marginRight: 4 }} />Cadastrando...</> : <><UserPlus size={14} style={{ marginRight: 4 }} />Cadastrar</>}
+                </Button>
               </div>
             </form>
           </div>
         </div>
       )}
 
-      {/* MODAL: EDITAR NOME */}
+      {/* ─── MODAL 2: EDITAR NOME ─── */}
       {modalEditName && (
-        <div className="modal-backdrop" onClick={() => setModalEditName(null)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 400 }}>
-            <div className="modal-header">
-              <h3>Editar Nome</h3>
-              <button className="modal-close" onClick={() => setModalEditName(null)}><X size={18} /></button>
+        <div className="modal" onClick={() => setModalEditName(null)}>
+          <div onClick={e => e.stopPropagation()} style={{ ...MODAL_CARD_STYLE, width: 'min(92vw, 420px)' }}>
+            <div style={{ padding: '16px 24px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Editar Nome</h3>
+              <button onClick={() => setModalEditName(null)} style={{ background: 'none', border: 0, cursor: 'pointer', padding: 4 }} aria-label="Fechar"><X size={18} /></button>
             </div>
-            <form onSubmit={handleSaveEditName}>
-              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <form onSubmit={handleSaveEditName} style={{ display: 'flex', flexDirection: 'column', flex: 1, margin: 0 }}>
+              <div style={{ padding: '16px 24px', display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <small style={{ color: 'var(--text-muted)' }}>{modalEditName.email}</small>
                 <div>
                   <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>Nome Completo</label>
                   <input
                     type="text" required value={editNomeInput}
                     onChange={e => setEditNomeInput(e.target.value)}
+                    disabled={savingLoading}
                     style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)' }}
                   />
                 </div>
               </div>
-              <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
-                <Button type="button" onClick={() => setModalEditName(null)} className="btn-secondary">Cancelar</Button>
-                <Button type="submit">Salvar Nome</Button>
+              <div style={{ padding: '12px 24px', borderTop: '1px solid var(--border)', background: 'var(--primary-bg)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                <Button type="button" onClick={() => setModalEditName(null)} className="btn-secondary" disabled={savingLoading}>Cancelar</Button>
+                <Button type="submit" disabled={savingLoading}>
+                  {savingLoading ? <><Loader2 size={14} className="spin" style={{ marginRight: 4 }} />Salvando...</> : 'Salvar Nome'}
+                </Button>
               </div>
             </form>
           </div>
         </div>
       )}
 
-      {/* MODAL: ALTERAR PERFIL */}
+      {/* ─── MODAL 3: ALTERAR PERFIL ─── */}
       {modalChangeRole && (
-        <div className="modal-backdrop" onClick={() => setModalChangeRole(null)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 440 }}>
-            <div className="modal-header">
-              <h3>Alterar Perfil de Acesso</h3>
-              <button className="modal-close" onClick={() => setModalChangeRole(null)}><X size={18} /></button>
+        <div className="modal" onClick={() => setModalChangeRole(null)}>
+          <div onClick={e => e.stopPropagation()} style={{ ...MODAL_CARD_STYLE, width: 'min(92vw, 460px)' }}>
+            <div style={{ padding: '16px 24px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Alterar Perfil de Acesso</h3>
+              <button onClick={() => setModalChangeRole(null)} style={{ background: 'none', border: 0, cursor: 'pointer', padding: 4 }} aria-label="Fechar"><X size={18} /></button>
             </div>
-            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ padding: '16px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
               <p style={{ margin: 0, fontSize: 13 }}>
                 Alterando o perfil de <b>{modalChangeRole.nome}</b> ({modalChangeRole.email}).
               </p>
@@ -492,6 +551,7 @@ export default function Usuarios() {
                 <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', display: 'block', marginBottom: 4 }}>Novo Perfil</label>
                 <select
                   value={selectedNewPerfil} onChange={e => setSelectedNewPerfil(e.target.value as Role)}
+                  disabled={savingLoading}
                   style={{ width: '100%', padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)' }}
                 >
                   <option value="super_admin">Super Administrador</option>
@@ -500,26 +560,83 @@ export default function Usuarios() {
                 </select>
               </div>
               <div style={{ background: '#EFF6FF', border: '1px solid #BFDBFE', padding: 12, borderRadius: 8, fontSize: 12, color: '#1E40AF' }}>
-                Esta ação alterará as permissões de acesso de <b>{profileLabel(modalChangeRole.perfil)}</b> para <b>{profileLabel(selectedNewPerfil)}</b>. O usuário terá que relogar para ver as novas telas.
+                Esta ação alterará as permissões de acesso de <b>{profileLabel(modalChangeRole.perfil)}</b> para <b>{profileLabel(selectedNewPerfil)}</b>.
               </div>
             </div>
-            <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
-              <Button type="button" onClick={() => setModalChangeRole(null)} className="btn-secondary">Cancelar</Button>
-              <Button onClick={handleSaveRoleChange}><Shield size={14} style={{ marginRight: 4 }} />Confirmar Alteração</Button>
+            <div style={{ padding: '12px 24px', borderTop: '1px solid var(--border)', background: 'var(--primary-bg)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <Button type="button" onClick={() => setModalChangeRole(null)} className="btn-secondary" disabled={savingLoading}>Cancelar</Button>
+              <Button onClick={handleSaveRoleChange} disabled={savingLoading}>
+                {savingLoading ? <><Loader2 size={14} className="spin" style={{ marginRight: 4 }} />Salvando...</> : <><Shield size={14} style={{ marginRight: 4 }} />Confirmar Alteração</>}
+              </Button>
             </div>
           </div>
         </div>
       )}
 
-      {/* MODAL: HISTÓRICO */}
-      {modalHistory && (
-        <div className="modal-backdrop" onClick={() => setModalHistory(null)}>
-          <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: 540 }}>
-            <div className="modal-header">
-              <h3>Histórico — {modalHistory.nome}</h3>
-              <button className="modal-close" onClick={() => setModalHistory(null)}><X size={18} /></button>
+      {/* ─── MODAL 4: CONFIRMAR ATIVAR / DESATIVAR ─── */}
+      {modalToggleStatus && (
+        <div className="modal" onClick={() => setModalToggleStatus(null)}>
+          <div onClick={e => e.stopPropagation()} style={{ ...MODAL_CARD_STYLE, width: 'min(92vw, 420px)' }}>
+            <div style={{ padding: '16px 24px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>
+                {modalToggleStatus.ativo ? 'Desativar Usuário' : 'Ativar Usuário'}
+              </h3>
+              <button onClick={() => setModalToggleStatus(null)} style={{ background: 'none', border: 0, cursor: 'pointer', padding: 4 }} aria-label="Fechar"><X size={18} /></button>
             </div>
-            <div className="modal-body" style={{ maxHeight: 360, overflowY: 'auto' }}>
+            <div style={{ padding: '16px 24px', fontSize: 13, color: 'var(--text)' }}>
+              Tem certeza que deseja {modalToggleStatus.ativo ? 'desativar' : 'ativar'} o acesso de <b>{modalToggleStatus.nome}</b> ({modalToggleStatus.email})?
+              {modalToggleStatus.ativo && (
+                <p style={{ margin: '8px 0 0', color: '#991B1B', fontSize: 12 }}>
+                  O usuário desativado será impedido de acessar o sistema e de solicitar links de primeiro acesso ou recuperação.
+                </p>
+              )}
+            </div>
+            <div style={{ padding: '12px 24px', borderTop: '1px solid var(--border)', background: 'var(--primary-bg)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <Button onClick={() => setModalToggleStatus(null)} className="btn-secondary" disabled={savingLoading}>Cancelar</Button>
+              <Button
+                onClick={handleConfirmToggleStatus}
+                disabled={savingLoading}
+                style={{ background: modalToggleStatus.ativo ? '#C53030' : '#2F8061', color: 'white' }}
+              >
+                {savingLoading ? <><Loader2 size={14} className="spin" style={{ marginRight: 4 }} />Salvando...</> : modalToggleStatus.ativo ? 'Desativar' : 'Ativar'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ─── MODAL 5: CONFIRMAR ENVIAR LINK ─── */}
+      {modalSendLink && (
+        <div className="modal" onClick={() => setModalSendLink(null)}>
+          <div onClick={e => e.stopPropagation()} style={{ ...MODAL_CARD_STYLE, width: 'min(92vw, 440px)' }}>
+            <div style={{ padding: '16px 24px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>
+                {modalSendLink.primeiro_acesso_concluido ? 'Enviar Link de Redefinição' : 'Enviar Link de Primeiro Acesso'}
+              </h3>
+              <button onClick={() => setModalSendLink(null)} style={{ background: 'none', border: 0, cursor: 'pointer', padding: 4 }} aria-label="Fechar"><X size={18} /></button>
+            </div>
+            <div style={{ padding: '16px 24px', fontSize: 13, color: 'var(--text)' }}>
+              Enviar e-mail com link de {modalSendLink.primeiro_acesso_concluido ? 'redefinição de senha' : 'primeiro acesso (definição de senha)'} para <b>{modalSendLink.nome}</b> ({modalSendLink.email})?
+            </div>
+            <div style={{ padding: '12px 24px', borderTop: '1px solid var(--border)', background: 'var(--primary-bg)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <Button onClick={() => setModalSendLink(null)} className="btn-secondary" disabled={savingLoading}>Cancelar</Button>
+              <Button onClick={handleConfirmSendLink} disabled={savingLoading}>
+                {savingLoading ? <><Loader2 size={14} className="spin" style={{ marginRight: 4 }} />Enviando...</> : <><Send size={14} style={{ marginRight: 4 }} />Enviar Link</>}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ─── MODAL 6: HISTÓRICO ─── */}
+      {modalHistory && (
+        <div className="modal" onClick={() => setModalHistory(null)}>
+          <div onClick={e => e.stopPropagation()} style={{ ...MODAL_CARD_STYLE, width: 'min(92vw, 540px)' }}>
+            <div style={{ padding: '16px 24px', borderBottom: '1px solid var(--border)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Histórico — {modalHistory.nome}</h3>
+              <button onClick={() => setModalHistory(null)} style={{ background: 'none', border: 0, cursor: 'pointer', padding: 4 }} aria-label="Fechar"><X size={18} /></button>
+            </div>
+            <div style={{ flex: 1, overflowY: 'auto', padding: '16px 24px' }}>
               {auditData.length === 0 ? (
                 <p style={{ color: 'var(--text-muted)', fontSize: 13, textAlign: 'center', padding: 16 }}>
                   Nenhum registro de auditoria encontrado.
@@ -549,7 +666,7 @@ export default function Usuarios() {
                 </table>
               )}
             </div>
-            <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
+            <div style={{ padding: '12px 24px', borderTop: '1px solid var(--border)', background: 'var(--primary-bg)', display: 'flex', justifyContent: 'flex-end' }}>
               <Button onClick={() => setModalHistory(null)} className="btn-secondary">Fechar</Button>
             </div>
           </div>

@@ -7,7 +7,6 @@ import Inicio from './pages/Inicio';
 import Documentos from './pages/Documentos';
 import Conferencia from './pages/Conferencia';
 import Finalizacao from './pages/Finalizacao';
-import Consolidado from './pages/Consolidado';
 import Usuarios from './pages/Usuarios';
 import CriarSenha from './pages/CriarSenha';
 import RedefinirSenha from './pages/RedefinirSenha';
@@ -144,14 +143,6 @@ function Inner() {
           element={
             <ProtectedRoute perm="finalizacao">
               <Finalizacao />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/consolidado"
-          element={
-            <ProtectedRoute perm="consolidado">
-              <Consolidado />
             </ProtectedRoute>
           }
         />
