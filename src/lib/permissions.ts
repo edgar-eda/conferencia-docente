@@ -1,11 +1,12 @@
-import type { Role, Registro } from '../types';
+import type { Role } from '../types';
 
-export type Permission = 'inicio' | 'conferencia' | 'finalizacao' | 'documentos' | 'usuarios';
+export type Permission = 'inicio' | 'conferencia' | 'finalizacao' | 'consolidado' | 'documentos' | 'usuarios';
 
+// ─── Matriz central de permissões ──────────────────────────────────────────
 const PERMISSIONS: Record<Role, Permission[]> = {
-  super_admin: ['inicio', 'conferencia', 'finalizacao', 'documentos', 'usuarios'],
-  admin: ['inicio', 'conferencia', 'documentos'],
-  diretor: ['inicio', 'conferencia', 'finalizacao'],
+  super_admin: ['inicio', 'conferencia', 'finalizacao', 'consolidado', 'documentos', 'usuarios'],
+  admin:       ['inicio', 'conferencia', 'documentos'],
+  diretor:     ['inicio', 'finalizacao', 'consolidado'],
 };
 
 export function hasPermission(role: Role | null | undefined, perm: Permission): boolean {
@@ -57,30 +58,37 @@ export function canViewFinalizacao(role: Role | null | undefined): boolean {
   return role === 'super_admin' || role === 'diretor';
 }
 
+/** Rota de destino após login, por perfil */
+export function getDefaultRoute(role: Role | null | undefined): string {
+  if (role === 'admin') return '/conferencia';
+  if (role === 'diretor') return '/finalizacao';
+  return '/'; // super_admin
+}
+
 export function profileLabel(role: Role | null | undefined): string {
   if (!role) return '';
   const labels: Record<Role, string> = {
     super_admin: 'Super Administrador',
-    admin: 'Administrativo',
-    diretor: 'Diretor da Unidade',
+    admin:       'Administrativo / Coordenador',
+    diretor:     'Diretor da Unidade',
   };
   return labels[role] || role;
 }
 
-export function registroStatusAdmLabel(status: Registro['status_adm']): string {
-  const labels: Record<Registro['status_adm'], string> = {
+export function registroStatusAdmLabel(status: string): string {
+  const labels: Record<string, string> = {
     pendente: 'Pendente',
     aprovado: 'Aprovado',
   };
   return labels[status] || status;
 }
 
-export function situacaoFinalLabel(status: Registro['situacao_final']): string {
-  const labels: Record<Registro['situacao_final'], string> = {
-    pendente: 'Pendente',
-    aprovado: 'Aprovado',
+export function situacaoFinalLabel(status: string): string {
+  const labels: Record<string, string> = {
+    pendente:  'Pendente',
+    aprovado:  'Aprovado',
     corrigido: 'Corrigido',
-    revisao: 'Em Revisao',
+    revisao:   'Em Revisão',
   };
   return labels[status] || status;
 }
@@ -91,11 +99,12 @@ export function getNavItems(role: Role | null | undefined): NavItem[] {
   if (!role) return [];
 
   const allItems: Record<Permission, NavItem> = {
-    inicio: { label: 'Inicio', path: '/', perm: 'inicio' },
-    conferencia: { label: 'Conferencia', path: '/conferencia', perm: 'conferencia' },
-    finalizacao: { label: 'Aprovados / Divergencias', path: '/finalizacao', perm: 'finalizacao' },
-    documentos: { label: 'Documentos', path: '/documentos', perm: 'documentos' },
-    usuarios: { label: 'Usuarios', path: '/usuarios', perm: 'usuarios' },
+    inicio:      { label: 'Início',                  path: '/',            perm: 'inicio'      },
+    conferencia: { label: 'Conferência',             path: '/conferencia', perm: 'conferencia' },
+    finalizacao: { label: 'Aprovados / Divergências', path: '/finalizacao', perm: 'finalizacao' },
+    consolidado: { label: 'Consolidado',             path: '/consolidado', perm: 'consolidado' },
+    documentos:  { label: 'Documentos',              path: '/documentos',  perm: 'documentos'  },
+    usuarios:    { label: 'Usuários',                path: '/usuarios',    perm: 'usuarios'    },
   };
 
   const allowed = PERMISSIONS[role] || [];

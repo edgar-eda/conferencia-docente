@@ -1437,3 +1437,35 @@ Substituicao completa do conceito de "Chamado" (chamado_aberto, chamado_numero) 
 - Previa: nao altera PDF original
 - MigraÃ§Ã£o idempotente
 - Backward compatibility: tipo 'chamado' mantido em observacoes_registro para registros historicos
+
+---
+
+## PREPARAÇÃO PARA DEPLOY (2026-08-17)
+
+### Build: 0 erros TypeScript. dist/ gerada com 2624 módulos. ?
+
+### Git inicializado
+- .gitignore expandido: node_modules/, dist/, .env*, arquivos-teste/, *.pdf, *.PDF, PARSER_DIAGNOSTICO.md, logs ?
+- .gitattributes criado (normalização LF) ?
+- .env, PDFs reais, arquivos-teste/ NAO rastreados ?
+- Nenhuma credencial em código-fonte ?
+
+### Vercel
+- vercel.json com rewrites SPA (todas as rotas -> index.html) ?
+- Build Command: npm run build, Output: dist ?
+- Nenhum domínio fixo da Vercel no código ?
+
+### Variáveis de Ambiente
+- Frontend usa apenas VITE_SUPABASE_URL e VITE_SUPABASE_ANON_KEY ?
+- .env.example com placeholders fictícios ?
+- Nenhum service_role, senha ou token no código ?
+
+### README atualizado com seção Deploy na Vercel completa ?
+
+### Pendências pós-deploy
+1. Criar repositório GitHub e fazer push
+2. Importar na Vercel + configurar variáveis de ambiente
+3. Configurar URL da Vercel no Supabase (Site URL + Redirect URLs)
+4. TI configurar Microsoft Entra (Redirect URI do Supabase + Client ID/Secret)
+5. Habilitar provider Azure no Supabase com dados fornecidos pela TI
+
