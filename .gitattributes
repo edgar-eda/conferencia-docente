@@ -1,0 +1,11 @@
+# Normalize line endings to LF in repository
+* text=auto eol=lf
+
+# Binary files – no line-ending conversion
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.pdf binary
+*.PDF binary
+*.mjs text eol=lf
