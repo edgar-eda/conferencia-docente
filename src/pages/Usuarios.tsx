@@ -377,48 +377,84 @@ export default function Usuarios() {
                       {new Date(u.created_at).toLocaleDateString('pt-BR')}
                     </td>
                     <td style={{ textAlign: 'center' }}>
-                      <div style={{ display: 'flex', gap: 4, justifyContent: 'center', flexWrap: 'wrap' }}>
+                      <div style={{ display: 'flex', gap: 6, justifyContent: 'center', alignItems: 'center' }}>
                         {/* Editar Usuário */}
-                        <Button
+                        <button
                           onClick={() => openEditModal(u)}
-                          className="btn-secondary"
-                          style={{ fontSize: 11, padding: '4px 8px' }}
-                          title="Editar usuário"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            padding: '6px 8px',
+                            borderRadius: 6,
+                            border: '1px solid #CBD5E1',
+                            background: '#F8FAFC',
+                            color: '#334155',
+                            cursor: 'pointer',
+                          }}
+                          title="Editar nome, perfil ou status"
                         >
-                          <Edit2 size={13} />
-                        </Button>
+                          <Edit2 size={15} />
+                        </button>
 
                         {/* Enviar link */}
-                        <Button
+                        <button
                           onClick={() => setModalSendLink(u)}
                           disabled={!u.ativo}
-                          className="btn-secondary"
-                          style={{ fontSize: 11, padding: '4px 8px' }}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            padding: '6px 8px',
+                            borderRadius: 6,
+                            border: !u.ativo ? '1px solid #E2E8F0' : '1px solid #BFDBFE',
+                            background: !u.ativo ? '#F1F5F9' : '#EFF6FF',
+                            color: !u.ativo ? '#94A3B8' : '#2563EB',
+                            cursor: !u.ativo ? 'not-allowed' : 'pointer',
+                          }}
                           title={!u.ativo ? 'Usuário inativo' : u.primeiro_acesso_concluido ? 'Enviar link de redefinição de senha' : 'Enviar link de primeiro acesso'}
                         >
-                          <Send size={13} />
-                        </Button>
+                          <Send size={15} />
+                        </button>
 
-                        {/* Excluir Usuário por Completo */}
-                        <Button
+                        {/* Excluir Usuário por Completo (Lixeira Vermelha Destacada) */}
+                        <button
                           onClick={() => openDeleteModal(u)}
                           disabled={protected_}
-                          className="btn-secondary"
-                          style={{ fontSize: 11, padding: '4px 8px', color: protected_ ? '#A0AEC0' : '#C53030' }}
-                          title={protected_ ? 'Usuário protegido' : 'Excluir usuário por completo'}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            padding: '6px 8px',
+                            borderRadius: 6,
+                            border: protected_ ? '1px solid #E2E8F0' : '1px solid #FCA5A5',
+                            background: protected_ ? '#F8FAFC' : '#FEF2F2',
+                            color: protected_ ? '#CBD5E1' : '#DC2626',
+                            cursor: protected_ ? 'not-allowed' : 'pointer',
+                          }}
+                          title={protected_ ? 'Super Administrador protegido' : 'Excluir usuário por completo'}
                         >
-                          <Trash2 size={13} />
-                        </Button>
+                          <Trash2 size={15} />
+                        </button>
 
                         {/* Histórico */}
-                        <Button
+                        <button
                           onClick={() => setModalHistory(u)}
-                          className="btn-secondary"
-                          style={{ fontSize: 11, padding: '4px 8px' }}
-                          title="Ver histórico"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            padding: '6px 8px',
+                            borderRadius: 6,
+                            border: '1px solid #E2E8F0',
+                            background: '#F8FAFC',
+                            color: '#64748B',
+                            cursor: 'pointer',
+                          }}
+                          title="Ver histórico de alterações"
                         >
-                          <History size={13} />
-                        </Button>
+                          <History size={15} />
+                        </button>
                       </div>
                     </td>
                   </tr>

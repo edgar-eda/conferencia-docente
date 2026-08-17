@@ -27,6 +27,7 @@ serve(async (req) => {
 
     const callerClient = createClient(supabaseUrl, supabaseAnonKey, {
       global: { headers: { Authorization: authHeader } },
+      auth: { persistSession: false, autoRefreshToken: false },
     });
 
     const { data: { user: callerUser }, error: callerError } = await callerClient.auth.getUser();
@@ -38,7 +39,9 @@ serve(async (req) => {
     }
 
     // Admin client with service_role key
-    const adminClient = createClient(supabaseUrl, supabaseServiceKey);
+    const adminClient = createClient(supabaseUrl, supabaseServiceKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
 
     // Verify caller is active super_admin
     const { data: callerProfile } = await adminClient
@@ -69,7 +72,7 @@ serve(async (req) => {
 
     // 3. Query existing Auth user and existing Perfil
     const { data: { users } } = await adminClient.auth.admin.listUsers();
-    const existingAuthUser = users.find(u => u.email?.toLowerCase() === cleanEmail);
+    const existingAuthUser = users?.find(u => u.email?.toLowerCase() === cleanEmail);
 
     const { data: existingPerfil } = await adminClient
       .from('perfis')
@@ -122,7 +125,6 @@ serve(async (req) => {
 
     // CASE 3: Perfil exists, but Auth does NOT exist -> Create Auth user, link UUID
     if (!existingAuthUser && existingPerfil) {
-      // Remove orphan profile first or create Auth user and update profile ID
       const tempPassword = crypto.randomUUID() + 'A1!';
       const { data: authData, error: authError } = await adminClient.auth.admin.createUser({
         email: cleanEmail,
@@ -140,9 +142,8 @@ serve(async (req) => {
 
       const newUserId = authData.user.id;
 
-      // Delete old orphan profile and create new one with matching UUID
       await adminClient.from('perfis').delete().eq('email', cleanEmail);
-      await adminClient.from('perfis').insert({
+      const { error: insertErr } = await adminClient.from('perfis').insert({
         id: newUserId,
         nome: cleanNome,
         email: cleanEmail,
@@ -151,9 +152,17 @@ serve(async (req) => {
         primeiro_acesso_concluido: false,
       });
 
+      if (insertErr) {
+        await adminClient.auth.admin.deleteUser(newUserId);
+        return new Response(JSON.stringify({ error: 'Erro ao criar perfil: ' + insertErr.message }), {
+          status: 500,
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+
       return new Response(JSON.stringify({
         success: true,
-        message: 'Inconsistência corrigida e usuário cadastrado no Auth com sucesso.',
+        message: 'Inconsistência corrigida e usuário cadastrado com sucesso.',
         user: { id: newUserId, nome: cleanNome, email: cleanEmail, perfil }
       }), {
         status: 200,
@@ -191,9 +200,10 @@ serve(async (req) => {
       });
 
     if (profileError) {
+      console.error('Profile creation error:', profileError);
       // Rollback Auth user
       await adminClient.auth.admin.deleteUser(newUserId);
-      return new Response(JSON.stringify({ error: 'Erro ao criar perfil. Usuário Auth revertido.' }), {
+      return new Response(JSON.stringify({ error: `Erro ao criar perfil (${profileError.message}). Usuário Auth revertido.` }), {
         status: 500,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
