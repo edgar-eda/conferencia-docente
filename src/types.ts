@@ -9,7 +9,7 @@ export type Registro={
  status_diretor:'pendente'|'aprovado'|'revisao'; observacao_diretor:string;
  situacao_final:'pendente'|'aprovado'|'corrigido'|'revisao'; comparacao_tipo:string;
  comparacao_detalhes:Record<string,unknown>|null; created_at:string;
- divergencia_status:DivergenciaStatus; divergencia_tipo:string; divergencia_descricao:string; divergencia_resolvida_em:string|null;
+ divergencia_status:DivergenciaStatus; divergencia_tipo:string; divergencia_descricao:string; divergencia_observacao:string; divergencia_resolvida_em:string|null;
  ajuste_rm:boolean;
  divergencia_herdada_de:string; divergencia_herdada_competencia_id:string|null;
  divergencia_herdada_registro_id:string|null; divergencia_herdada_tipo_match:string;

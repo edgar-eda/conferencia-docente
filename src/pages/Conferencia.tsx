@@ -46,6 +46,8 @@ export default function Conferencia(){
   const[confirmBulk,setConfirmBulk]=useState<{action:string;count:number;turmas:string[];disciplinas:string[];total:number;alerts:number;divs:number;hasHerdada:boolean}|null>(null);
   const[modalResolucaoHerdada,setModalResolucaoHerdada]=useState<{registro:Registro;resposta:'corrigida'|'pendente'|'verificar_depois'|null}|null>(null);
   const[justificativaResolucao,setJustificativaResolucao]=useState('');
+  const[showUnsavedConfirm,setShowUnsavedConfirm]=useState(false);
+  const[pendingClose,setPendingClose]=useState<(()=>void)|null>(null);
   const lastButtonRef=useRef<HTMLButtonElement|null>(null);
   const actionModalRef=useRef<HTMLDivElement|null>(null);
 
@@ -156,17 +158,15 @@ export default function Conferencia(){
 
   const closeActionModal=useCallback(()=>{
     const hasUnsaved=observacao.trim()||complemento.trim()||justificativa.trim()||divergenciaDescricao.trim()||divergenciaObservacao.trim()||justificativaResolucao.trim();
-    if(hasUnsaved&&!window.confirm('Ha texto nao salvo. Deseja fechar mesmo assim?'))return;
-    setActionModal(null);
-    setActionTarget(null);
-    setObservacao('');
-    setComplemento('');
-    setJustificativa('');
-    setAjusteRm(false);
-    setDivergenciaTipo('');
-    setDivergenciaDescricao('');
-    setDivergenciaObservacao('');
-    setJustificativaResolucao('');
+    if(hasUnsaved){
+      setPendingClose(()=>()=>{
+        setActionModal(null);setActionTarget(null);setObservacao('');setComplemento('');setJustificativa('');setAjusteRm(false);setDivergenciaTipo('');setDivergenciaDescricao('');setDivergenciaObservacao('');setJustificativaResolucao('');
+        setTimeout(()=>lastButtonRef.current?.focus(),0);
+      });
+      setShowUnsavedConfirm(true);
+      return;
+    }
+    setActionModal(null);setActionTarget(null);setObservacao('');setComplemento('');setJustificativa('');setAjusteRm(false);setDivergenciaTipo('');setDivergenciaDescricao('');setDivergenciaObservacao('');setJustificativaResolucao('');
     setTimeout(()=>lastButtonRef.current?.focus(),0);
   },[observacao,complemento,justificativa,divergenciaDescricao,divergenciaObservacao,justificativaResolucao]);
 
@@ -260,7 +260,7 @@ export default function Conferencia(){
         ajuste_rm:ajusteRm,
       });
       setActionMsg('Registro aprovado.');
-      closeActionModal();
+      setActionModal(null);setActionTarget(null);setObservacao('');setComplemento('');setJustificativa('');setAjusteRm(false);setDivergenciaTipo('');setDivergenciaDescricao('');setDivergenciaObservacao('');setJustificativaResolucao('');
       qc.invalidateQueries({queryKey:['competencias']});
     }catch(e:any){setActionMsg(`Erro: ${e.message}`)}finally{setBusy(false)}
   }
@@ -278,7 +278,7 @@ export default function Conferencia(){
         divergencia_observacao:divergenciaObservacao,
       });
       setActionMsg('Registro aprovado com divergencia aberta.');
-      closeActionModal();
+      setActionModal(null);setActionTarget(null);setObservacao('');setComplemento('');setJustificativa('');setAjusteRm(false);setDivergenciaTipo('');setDivergenciaDescricao('');setDivergenciaObservacao('');setJustificativaResolucao('');
       qc.invalidateQueries({queryKey:['competencias']});
     }catch(e:any){setActionMsg(`Erro: ${e.message}`)}finally{setBusy(false)}
   }
@@ -289,7 +289,7 @@ export default function Conferencia(){
     try{
       await adicionarObservacao(actionTarget.id, observacao, 'observacao', 'conferencia');
       setActionMsg('Observacao adicionada.');
-      closeActionModal();
+      setActionModal(null);setActionTarget(null);setObservacao('');setComplemento('');setJustificativa('');setAjusteRm(false);setDivergenciaTipo('');setDivergenciaDescricao('');setDivergenciaObservacao('');setJustificativaResolucao('');
     }catch(e:any){setActionMsg(`Erro: ${e.message}`)}finally{setBusy(false)}
   }
 
@@ -299,7 +299,7 @@ export default function Conferencia(){
     try{
       await adicionarObservacao(actionTarget.id, complemento, 'complemento', 'complemento');
       setActionMsg('Complemento adicionado.');
-      closeActionModal();
+      setActionModal(null);setActionTarget(null);setObservacao('');setComplemento('');setJustificativa('');setAjusteRm(false);setDivergenciaTipo('');setDivergenciaDescricao('');setDivergenciaObservacao('');setJustificativaResolucao('');
     }catch(e:any){setActionMsg(`Erro: ${e.message}`)}finally{setBusy(false)}
   }
 
@@ -309,7 +309,7 @@ export default function Conferencia(){
     try{
       await reabrirRegistro(actionTarget.id, justificativa);
       setActionMsg('Registro reaberto para correcao.');
-      closeActionModal();
+      setActionModal(null);setActionTarget(null);setObservacao('');setComplemento('');setJustificativa('');setAjusteRm(false);setDivergenciaTipo('');setDivergenciaDescricao('');setDivergenciaObservacao('');setJustificativaResolucao('');
       qc.invalidateQueries({queryKey:['competencias']});
     }catch(e:any){setActionMsg(`Erro: ${e.message}`)}finally{setBusy(false)}
   }
@@ -988,6 +988,19 @@ export default function Conferencia(){
               {actionModal==='reabrir'&&(
                 <Button onClick={reabrirCorrecaoRegistro} disabled={busy||!justificativa.trim()} style={{background:'var(--danger)',color:'white',fontSize:12}}>{busy?'Salvando...':'Reabrir'}</Button>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showUnsavedConfirm&&(
+        <div className="modal" onClick={()=>{setShowUnsavedConfirm(false);setPendingClose(null);}}>
+          <div onClick={e=>e.stopPropagation()} style={{width:'min(92vw,400px)',borderRadius:'var(--radius)',background:'var(--card-bg)',border:'1px solid var(--border)',boxShadow:'var(--shadow-lg)',padding:24}}>
+            <h3 style={{margin:'0 0 12px',fontSize:16}}>Ha texto nao salvo</h3>
+            <p style={{margin:'0 0 16px',fontSize:13,color:'var(--text-muted)'}}>Deseja fechar mesmo assim? As alteracoes nao salvas serao perdidas.</p>
+            <div style={{display:'flex',gap:8,justifyContent:'flex-end'}}>
+              <Button onClick={()=>{setShowUnsavedConfirm(false);setPendingClose(null);}} className="btn-secondary" style={{fontSize:12}}>Cancelar</Button>
+              <Button onClick={()=>{setShowUnsavedConfirm(false);if(pendingClose)pendingClose();setPendingClose(null);}} style={{background:'var(--danger)',color:'white',fontSize:12}}>Fechar</Button>
             </div>
           </div>
         </div>
