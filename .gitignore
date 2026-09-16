@@ -58,3 +58,7 @@ inspect-users.mjs
 # ─── Configuração interna MCP ───────────────────────────────────
 MCP_CONFIG.md
 MCP_SUPABASE_FOLHADEPAG.md
+opencode.json
+
+# ─── Documentação temporária ───────────────────────────────────
+DOCUMENTACAO_LOGIN_ATUAL.md
